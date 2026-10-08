@@ -282,34 +282,92 @@ function QuestionGenerator() {
               <div className="td-qgat ai-row-loading">
                 <div className="c1">AI</div>
                 <div className="c2 text-muted">
-                  <i className="fa fa-spinner fa-spin mr-1" /> Analyzing timestamp feedback & DEBE reasons...
+                  <i className="fa fa-spinner fa-spin mr-1" /> Analyzing timeline video content & student feedback...
                 </div>
-                <div className="c3 text-muted">Generating suggestions...</div>
+                <div className="c3 text-muted">Generating timeline findings & recommendations...</div>
                 <div className="c4">
                   <span className="badge badge-secondary p-1">Loading</span>
                 </div>
               </div>
             ) : (
-              aiFindings.map((item, idx) => (
-                <div className="td-qgat ai-row-highlight" key={`ai-finding-${idx}`}>
-                  <div className="c1" style={{ fontWeight: 700, color: "#4f46e5" }}>AI</div>
-                  <div className="c2" style={{ fontWeight: 500, color: "#1e1b4b" }}>
-                    <span style={{ fontSize: "0.72rem", background: "#e0e7ff", color: "#3730a3", padding: "2px 6px", borderRadius: "4px", marginRight: "6px", fontWeight: 700 }}>
-                      AI FINDING
-                    </span>
-                    {item.observation}
+              aiFindings.map((item, idx) => {
+                if (item.insufficient) {
+                  return (
+                    <div className="td-qgat ai-row-highlight" key={`ai-finding-insufficient-${idx}`}>
+                      <div className="c1" style={{ fontWeight: 700, color: "#64748b" }}>AI</div>
+                      <div className="c2" style={{ color: "#64748b", fontStyle: "italic", fontSize: "0.82rem" }}>
+                        <i className="fa fa-info-circle mr-1" /> {item.observation}
+                      </div>
+                      <div className="c3" style={{ color: "#64748b", fontSize: "0.82rem" }}>
+                        {item.suggestion}
+                      </div>
+                      <div className="c4">
+                        <span className="badge badge-light p-1" style={{ fontSize: "0.7rem", color: "#64748b", border: "1px solid #cbd5e1" }}>No Data</span>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="td-qgat ai-row-highlight" key={`ai-finding-${idx}`} style={{ borderLeft: "3px solid #4f46e5", padding: "8px 4px" }}>
+                    <div className="c1" style={{ fontWeight: 700, color: "#4f46e5" }}>
+                      AI
+                    </div>
+                    <div className="c2" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                        <span style={{ fontSize: "0.72rem", background: "#e0e7ff", color: "#3730a3", padding: "2px 7px", borderRadius: "4px", fontWeight: 700 }}>
+                          {item.title || `Finding ${idx + 1}`}
+                        </span>
+                        {item.topic && (
+                          <span style={{ fontSize: "0.72rem", background: "#f1f5f9", color: "#334155", padding: "2px 6px", borderRadius: "4px", fontWeight: 600 }}>
+                            Topic: <strong>{item.topic}</strong>
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ color: "#1e1b4b", fontWeight: 600, fontSize: "0.82rem", lineHeight: 1.35 }}>
+                        {item.observation}
+                      </div>
+                      {(item.feedbackSummary || item.primaryReason) && (
+                        <div style={{ fontSize: "0.72rem", color: "#64748b", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "2px" }}>
+                          {item.feedbackSummary && (
+                            <span style={{ color: "#dc2626", fontWeight: 600, background: "#fef2f2", padding: "1px 6px", borderRadius: "3px", border: "1px solid #fecaca" }}>
+                              Feedback: {item.feedbackSummary}
+                            </span>
+                          )}
+                          {item.primaryReason && (
+                            <span style={{ color: "#475569" }}>
+                              Main reason: <em>"{item.primaryReason}"</em>
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div className="c3" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                        <span style={{ fontSize: "0.72rem", background: "#d1fae5", color: "#065f46", padding: "2px 7px", borderRadius: "4px", fontWeight: 700 }}>
+                          RECOMMENDATION
+                        </span>
+                      </div>
+                      {Array.isArray(item.recommendations) && item.recommendations.length > 0 ? (
+                        <ul style={{ margin: 0, paddingLeft: "16px", color: "#064e3b", fontSize: "0.8rem", lineHeight: 1.4 }}>
+                          {item.recommendations.map((rec, rIdx) => (
+                            <li key={`rec-${idx}-${rIdx}`} style={{ marginBottom: "2px" }}>
+                              {rec}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div style={{ color: "#064e3b", fontSize: "0.8rem", lineHeight: 1.4 }}>
+                          {item.suggestion}
+                        </div>
+                      )}
+                    </div>
+                    <div className="c4">
+                      <span className="badge badge-info p-1" style={{ fontSize: "0.7rem" }}>AI Auto</span>
+                    </div>
                   </div>
-                  <div className="c3" style={{ color: "#064e3b" }}>
-                    <span style={{ fontSize: "0.72rem", background: "#d1fae5", color: "#065f46", padding: "2px 6px", borderRadius: "4px", marginRight: "6px", fontWeight: 700 }}>
-                      SUGGESTION
-                    </span>
-                    {item.suggestion}
-                  </div>
-                  <div className="c4">
-                    <span className="badge badge-info p-1" style={{ fontSize: "0.7rem" }}>AI Auto</span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
 
             {/* Manually Added Questions */}

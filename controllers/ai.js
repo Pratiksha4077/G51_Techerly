@@ -1,5 +1,6 @@
 const Feedback = require("../database/models/feedback");
 const Lesson = require("../database/models/lesson");
+const Bookmark = require("../database/models/bookmark");
 const { isValidObjectId } = require("../handlers/misc");
 const { extractVideoId } = require("../utils/youtube");
 
@@ -40,139 +41,7 @@ const reasonLabelMap = {
 };
 
 /**
- * Fetch transcript snippet for video segment
- */
-async function getTranscriptSnippet(videoId, startSec, endSec) {
-  if (!YoutubeTranscript || !videoId) return null;
-  try {
-    const transcript = await YoutubeTranscript.fetchTranscript(videoId, { lang: "en" });
-    if (!Array.isArray(transcript) || transcript.length === 0) return null;
-    const slice = transcript.filter((entry) => {
-      const entryStart = entry.offset / 1000;
-      const entryEnd = entryStart + (entry.duration / 1000 || 5);
-      return entryStart < endSec && entryEnd > startSec;
-    });
-    if (slice.length === 0) return null;
-    return slice.map((e) => e.text).join(" ");
-  } catch (err) {
-    return null;
-  }
-}
-
-/**
- * Call Hugging Face Inference API for dynamic AI recommendation
- */
-async function callHuggingFaceInference(prompt, defaultTopic, defaultReason, timelineLabel) {
-  const hfToken = process.env.HF_TOKEN || process.env.HUGGINGFACE_TOKEN || process.env.HUGGINGFACE_API_KEY;
-  const model = process.env.HF_MODEL || "mistralai/Mistral-7B-Instruct-v0.2";
-
-  if (!hfToken || hfToken.includes("<replace")) {
-    return null;
-  }
-
-  try {
-    const url = `https://api-inference.huggingface.co/models/${model}`;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${hfToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        inputs: `[INST] ${prompt} [/INST]`,
-        parameters: {
-          max_new_tokens: 300,
-          temperature: 0.2,
-          return_full_text: false,
-        },
-      }),
-    });
-
-    if (!response.ok) {
-      console.warn(`[AI Controller] Hugging Face Inference API status: ${response.status}`);
-      return null;
-    }
-
-    const result = await response.json();
-    let text = "";
-    if (Array.isArray(result) && result[0]?.generated_text) {
-      text = result[0].generated_text;
-    } else if (result?.generated_text) {
-      text = result.generated_text;
-    }
-
-    if (text) {
-      try {
-        const jsonMatch = text.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          const parsed = JSON.parse(jsonMatch[0]);
-          if (parsed.recommendation) return parsed;
-        }
-      } catch (_) {}
-
-      const cleanText = text.replace(/<s>|<\/s>|\[INST\]|\[\/INST\]/g, "").trim();
-      if (cleanText.length > 20) {
-        return {
-          topic: defaultTopic,
-          observation: `[AI Finding - ${timelineLabel}] Topic: "${defaultTopic}". DEBE Reason: "${defaultReason}".`,
-          recommendation: cleanText,
-        };
-      }
-    }
-  } catch (err) {
-    console.warn("[AI Controller] Hugging Face call failed:", err.message || err);
-  }
-  return null;
-}
-
-/**
- * Helper to call Gemini API if key is present
- */
-async function callGemini(prompt) {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey || apiKey.includes("<replace")) {
-    return null;
-  }
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
-
-  const body = {
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: {
-      responseMimeType: "application/json",
-      temperature: 0.2,
-      maxOutputTokens: 600,
-    },
-  };
-
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) return null;
-
-    const result = await response.json();
-    const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) return null;
-
-    try {
-      return JSON.parse(text);
-    } catch (_) {
-      const jsonMatch = text.match(/\{[\s\S]*\}/);
-      if (jsonMatch) return JSON.parse(jsonMatch[0]);
-      return null;
-    }
-  } catch (err) {
-    console.warn("[AI Controller] Gemini call failed:", err.message || err);
-    return null;
-  }
-}
-
-/**
- * Format minutes/seconds into MM:SS label
+ * Format total seconds into MM:SS label
  */
 function formatTime(totalSeconds) {
   const mins = Math.floor(totalSeconds / 60);
@@ -181,53 +50,136 @@ function formatTime(totalSeconds) {
 }
 
 /**
- * Extract exact topic from transcript or video context for a specific timestamp
+ * Fetch transcript entries for the specific video timeline segment
  */
-function extractExactTopic(lessonName, transcriptSnippet, startSec, endSec) {
-  if (transcriptSnippet && typeof transcriptSnippet === "string" && transcriptSnippet.trim().length >= 15) {
-    const stopWords = new Set([
-      "the", "is", "at", "which", "on", "and", "a", "an", "this", "that", "with", "from",
-      "you", "can", "see", "here", "going", "to", "talk", "about", "we", "will", "are",
-      "what", "have", "been", "doing", "for", "all", "your", "they", "them", "some", "like",
-      "just", "know", "think", "look", "make", "when", "there", "how", "more", "also", "into"
-    ]);
-
-    const words = transcriptSnippet
-      .replace(/[^\w\s-]/g, "")
-      .split(/\s+/)
-      .filter((w) => w.length > 2 && !stopWords.has(w.toLowerCase()));
-
-    if (words.length >= 2) {
-      const topWords = words.slice(0, 3).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
-      return topWords.join(" ");
+async function getTranscriptSnippet(videoId, startSec, endSec) {
+  if (!YoutubeTranscript || !videoId) return { text: "", entries: [] };
+  try {
+    let transcript = null;
+    try {
+      transcript = await YoutubeTranscript.fetchTranscript(videoId, { lang: "en" });
+    } catch (_) {
+      transcript = await YoutubeTranscript.fetchTranscript(videoId);
     }
+
+    if (!Array.isArray(transcript) || transcript.length === 0) {
+      return { text: "", entries: [] };
+    }
+
+    const slice = transcript.filter((entry) => {
+      const entryStart = entry.offset / 1000;
+      const entryEnd = entryStart + (entry.duration / 1000 || 4);
+      return entryStart < endSec && entryEnd > startSec;
+    });
+
+    if (slice.length === 0) return { text: "", entries: [] };
+    const text = slice.map((e) => e.text).join(" ").trim();
+    return { text, entries: slice };
+  } catch (err) {
+    return { text: "", entries: [] };
   }
-
-  const startMins = Math.floor(startSec / 60);
-  const startSecs = Math.floor(startSec % 60);
-  const endMins = Math.floor(endSec / 60);
-  const endSecs = Math.floor(endSec % 60);
-  const fmtStart = `${startMins < 10 ? "0" : ""}${startMins}:${startSecs < 10 ? "0" : ""}${startSecs}`;
-  const fmtEnd = `${endMins < 10 ? "0" : ""}${endMins}:${endSecs < 10 ? "0" : ""}${endSecs}`;
-
-  const baseName = lessonName || "Lecture Concept";
-  if (startSec === 0 && endSec > 0 && endSec <= 300) {
-    return `${baseName} - Introduction & Core Concepts (${fmtStart} - ${fmtEnd})`;
-  } else if (startSec >= 300 && startSec < 900) {
-    return `${baseName} - Algorithmic Breakdown (${fmtStart} - ${fmtEnd})`;
-  } else if (startSec >= 900) {
-    return `${baseName} - Advanced Implementation & Code Walkthrough (${fmtStart} - ${fmtEnd})`;
-  }
-
-  return `${baseName} (${fmtStart} - ${fmtEnd})`;
 }
 
 /**
- * Summarize DEBE feedback and sub-reasons for timestamp
+ * Clean and normalize lesson titles
  */
-function summarizeFeedbackWithReasons(feedbacks) {
+function cleanLessonTitle(rawName) {
+  if (!rawName || typeof rawName !== "string") return "Lecture Topic";
+  return rawName
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\b(video|lecture|class|part\s*\d+|session\s*\d+|tutorial)\b/gi, "")
+    .trim();
+}
+
+/**
+ * Identify the actual topic/concept being taught for the exact timeline
+ */
+function identifyTimelineTopic(lesson, bookmarkTopic, transcriptText, startSec, endSec) {
+  // 1. Authoritative bookmark topic for this timeline if teacher set one
+  if (bookmarkTopic && typeof bookmarkTopic === "string" && bookmarkTopic.trim().length > 2) {
+    return bookmarkTopic.trim();
+  }
+
+  // 2. Transcript concept analysis
+  if (transcriptText && typeof transcriptText === "string" && transcriptText.trim().length >= 10) {
+    const textLower = transcriptText.toLowerCase();
+
+    // Domain concepts taxonomy
+    const conceptRules = [
+      // Java & OOP
+      { regex: /\b(inheritance|subclass|superclass|extends|parent class|child class)\b/i, name: "Java Inheritance" },
+      { regex: /\b(polymorphism|method overriding|runtime polymorphism)\b/i, name: "Polymorphism & Method Overriding" },
+      { regex: /\b(encapsulation|getter|setter|access modifier|private field)\b/i, name: "Encapsulation & Access Modifiers" },
+      { regex: /\b(abstraction|abstract class|interface|implements)\b/i, name: "Abstraction & Interfaces" },
+      { regex: /\b(constructor|super\s*\(|default constructor)\b/i, name: "Constructors & Constructor Chaining" },
+      { regex: /\b(exception|try\s*catch|throw|finally)\b/i, name: "Exception Handling in Java" },
+      { regex: /\b(arraylist|hashmap|collection|iterator|generic)\b/i, name: "Collections & Data Storage" },
+      { regex: /\b(thread|runnable|synchroniz|multithread)\b/i, name: "Multithreading & Concurrency" },
+
+      // Data Structures & Algorithms
+      { regex: /\b(recursion|recursive|base case)\b/i, name: "Recursion & Base Cases" },
+      { regex: /\b(binary search|linear search)\b/i, name: "Search Algorithms & Binary Search" },
+      { regex: /\b(quicksort|mergesort|sorting algorithm|bubble sort)\b/i, name: "Sorting Algorithms & Complexity" },
+      { regex: /\b(linked list|node|pointer|doubly linked)\b/i, name: "Linked List Data Structure" },
+      { regex: /\b(stack|queue|push|pop|dequeue|fifo|lifo)\b/i, name: "Stacks & Queues" },
+      { regex: /\b(binary tree|bst|inorder|tree traversal)\b/i, name: "Binary Trees & Tree Traversals" },
+      { regex: /\b(graph|bfs|dfs|adjacency matrix|dijkstra)\b/i, name: "Graphs & Graph Algorithms" },
+      { regex: /\b(time complexity|big o|space complexity)\b/i, name: "Algorithm Time & Space Complexity" },
+
+      // Web / Frontend / Backend
+      { regex: /\b(component|props|state|usestate|useeffect|jsx)\b/i, name: "React Components & State Management" },
+      { regex: /\b(rest api|http|post request|get request|endpoint)\b/i, name: "REST API & HTTP Client Requests" },
+      { regex: /\b(database|sql|query|join|table|schema|mongodb)\b/i, name: "Database Schema & Queries" },
+      { regex: /\b(jwt|token|authentication|login|bcrypt)\b/i, name: "Authentication & Security" },
+      { regex: /\b(async|await|promise|event loop)\b/i, name: "Asynchronous JavaScript & Promises" },
+    ];
+
+    for (const rule of conceptRules) {
+      if (rule.regex.test(textLower)) {
+        return rule.name;
+      }
+    }
+
+    // Meaningful sentence phrase extraction if no taxonomy matched
+    const meaningfulMatch = transcriptText.match(
+      /(?:discussing|explaining|concept of|learn about|how to implement|look at|understand|working with)\s+([A-Za-z0-9\s]{4,30})(?:[.,;]|\band\b|\bwith\b)/i
+    );
+    if (meaningfulMatch && meaningfulMatch[1]) {
+      const extracted = meaningfulMatch[1].trim();
+      if (extracted.length >= 4) {
+        return extracted.charAt(0).toUpperCase() + extracted.slice(1);
+      }
+    }
+  }
+
+  // 3. Timeline phase progression from lesson name
+  const cleanName = cleanLessonTitle(lesson ? lesson.name : "Lecture Concept");
+  const totalSec = (lesson ? lesson.seconds : 0) || 600;
+  const ratio = totalSec > 0 ? startSec / totalSec : 0;
+
+  if (ratio < 0.25) {
+    return `${cleanName} — Core Concepts & Fundamentals`;
+  } else if (ratio < 0.7) {
+    return `${cleanName} — Practical Implementation & Walkthrough`;
+  } else {
+    return `${cleanName} — Advanced Applications & Analysis`;
+  }
+}
+
+/**
+ * Summarize and categorize feedbacks for the timeline
+ */
+function analyzeTimelineFeedback(feedbacks) {
   const counts = { difficult: 0, easy: 0, boring: 0, engaging: 0 };
   const reasonCounts = {};
+  const clusters = {
+    conceptDifficulty: [],
+    codeDifficulty: [],
+    pacingAndBoredom: [],
+    priorKnowledge: [],
+    positiveEngagement: [],
+  };
 
   feedbacks.forEach((fb) => {
     if (fb.difficult) counts.difficult++;
@@ -241,6 +193,19 @@ function summarizeFeedbackWithReasons(feedbacks) {
         if (val && typeof val === "string") {
           const label = reasonLabelMap[val] || val;
           reasonCounts[label] = (reasonCounts[label] || 0) + 1;
+
+          // Cluster assignment
+          if (["ne-bg", "co-difficult", "lang-barrier"].includes(val)) {
+            clusters.conceptDifficulty.push({ code: val, label, category: "difficult" });
+          } else if (["ne-exp", "unclear-pres", "too-fast"].includes(val)) {
+            clusters.codeDifficulty.push({ code: val, label, category: "difficult" });
+          } else if (["too-slow-repetitive", "co-boring", "co-not-meaningful", "pres-style"].includes(val)) {
+            clusters.pacingAndBoredom.push({ code: val, label, category: "boring" });
+          } else if (["ak-co", "too-easy"].includes(val)) {
+            clusters.priorKnowledge.push({ code: val, label, category: cat });
+          } else if (["good-exp", "interesting-egs", "interesting-topic", "intellectually-chlg", "teacher-easy", "easy-co"].includes(val)) {
+            clusters.positiveEngagement.push({ code: val, label, category: cat });
+          }
         }
       });
     }
@@ -254,38 +219,148 @@ function summarizeFeedbackWithReasons(feedbacks) {
     engaging: total > 0 ? Math.round((counts.engaging / total) * 100) : 0,
   };
 
-  return { counts, percentages, total, reasonCounts };
+  return { counts, percentages, total, reasonCounts, clusters };
 }
 
 /**
- * Synthesize Topic + DEBE Reason into specific Recommendation
+ * Generate multiple grounded findings and specific recommendations for a timeline
  */
-function synthesizeTopicAndReasonRecommendation(topic, timelineLabel, reason, count, summary) {
-  const reasonLower = (reason || "").toLowerCase();
+function generateTimelineFindings(topic, timelineLabel, summary) {
+  const { counts, total, clusters, reasonCounts } = summary;
+  const findings = [];
 
-  if (reasonLower.includes("slow") || reasonLower.includes("repetitive")) {
-    return `For ${topic} during [${timelineLabel}], accelerate delivery pacing, condense repetitive explanations, and insert an interactive coding check for understanding to keep students engaged.`;
-  }
-  if (reasonLower.includes("explanation") || reasonLower.includes("example") || reasonLower.includes("not enough")) {
-    return `Explain ${topic} during [${timelineLabel}] by first clearly differentiating core concepts. Use a simple real-world example and then demonstrate the concept with a small step-by-step code example.`;
-  }
-  if (reasonLower.includes("too fast")) {
-    return `When explaining ${topic} during [${timelineLabel}], slow down the walkthrough during key code transitions and pause after introducing main concepts for student questions.`;
-  }
-  if (reasonLower.includes("difficult") || reasonLower.includes("missing basics") || reasonLower.includes("prerequisite")) {
-    return `Break down ${topic} during [${timelineLabel}] by reviewing prerequisite background principles first. Provide visual diagrams before introducing complex implementation logic.`;
-  }
-  if (reasonLower.includes("jargon") || reasonLower.includes("complex terms")) {
-    return `Explain ${topic} during [${timelineLabel}] by defining technical terms and vocabulary clearly on a dedicated slide before presenting full algorithm code.`;
-  }
-  if (reasonLower.includes("boring") || reasonLower.includes("not meaningful")) {
-    return `Connect ${topic} during [${timelineLabel}] directly to a real-world software application or industry scenario to demonstrate practical relevance to students.`;
-  }
-  if (reasonLower.includes("good") || reasonLower.includes("neat") || reasonLower.includes("interesting") || reasonLower.includes("intellectually")) {
-    return `Students responded very positively to ${topic} during [${timelineLabel}]. Maintain this instructional format and note the effective examples used in this segment.`;
+  const topOverallReason = Object.entries(reasonCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "Difficulty with lecture content";
+
+  // 1. Concept Understanding Finding
+  if (clusters.conceptDifficulty.length > 0 || (counts.difficult > 0 && clusters.codeDifficulty.length === 0)) {
+    const groupCount = clusters.conceptDifficulty.length || counts.difficult;
+    const topReason = clusters.conceptDifficulty[0]?.label || topOverallReason;
+
+    findings.push({
+      id: findings.length + 1,
+      category: "Concept Understanding",
+      title: `Finding ${findings.length + 1} — Concept Understanding`,
+      topic: topic,
+      observation: `Students are having difficulty understanding the core theoretical concepts and foundational principles of ${topic}.`,
+      feedbackSummary: `${groupCount} Difficult response${groupCount > 1 ? "s" : ""}`,
+      primaryReason: topReason,
+      counts,
+      recommendations: [
+        `Explain ${topic} using a simple real-world example before proceeding to technical details.`,
+        `Show a visual diagram or concept hierarchy illustrating the core relationships.`,
+      ],
+      suggestion: `Explain ${topic} using a simple real-world example and display a visual concept hierarchy to clarify prerequisite relationships.`,
+    });
   }
 
-  return `Explain ${topic} during [${timelineLabel}] by providing a structured step-by-step breakdown directly addressing student feedback on "${reason}".`;
+  // 2. Code Explanation & Demonstration Finding
+  if (clusters.codeDifficulty.length > 0) {
+    const groupCount = clusters.codeDifficulty.length;
+    const topReason = clusters.codeDifficulty[0]?.label || "Not enough explanation / examples";
+
+    findings.push({
+      id: findings.length + 1,
+      category: "Code Explanation",
+      title: `Finding ${findings.length + 1} — Code Explanation`,
+      topic: `${topic} Implementation`,
+      observation: `Students are struggling to follow the code implementation and syntax walkthrough for ${topic}.`,
+      feedbackSummary: `${groupCount} Difficult response${groupCount > 1 ? "s" : ""}`,
+      primaryReason: topReason,
+      counts,
+      recommendations: [
+        `Break the code into smaller steps and explain each part separately.`,
+        `Pause after each important section to run the code and demonstrate what it does.`,
+      ],
+      suggestion: `Break down the ${topic} code implementation into smaller steps and pause after key sections to explain each part separately.`,
+    });
+  }
+
+  // 3. Prior Knowledge Finding (Already know this concept)
+  if (clusters.priorKnowledge.length > 0) {
+    const groupCount = clusters.priorKnowledge.length;
+    const topReason = clusters.priorKnowledge[0]?.label || "Already know this concept";
+
+    findings.push({
+      id: findings.length + 1,
+      category: "Prior Knowledge & Pacing",
+      title: `Finding ${findings.length + 1} — Prior Knowledge & Pace`,
+      topic: topic,
+      observation: `Several students already know this concept, causing diminished attentiveness during extended introductory explanations.`,
+      feedbackSummary: `${groupCount} response${groupCount > 1 ? "s" : ""} indicating prior familiarity`,
+      primaryReason: topReason,
+      counts,
+      recommendations: [
+        `Accelerate through introductory basics and transition quickly to hands-on exercises or edge cases.`,
+        `Provide short interactive challenge questions to assess mastery before spending extended time.`,
+      ],
+      suggestion: `Accelerate basic review of ${topic} and provide short interactive challenge questions to keep students engaged.`,
+    });
+  }
+
+  // 4. Instructional Pacing & Delivery Finding
+  if (clusters.pacingAndBoredom.length > 0 && findings.length < 3) {
+    const groupCount = clusters.pacingAndBoredom.length;
+    const topReason = clusters.pacingAndBoredom[0]?.label || "Too slow or repetitive teaching";
+
+    findings.push({
+      id: findings.length + 1,
+      category: "Instructional Pacing",
+      title: `Finding ${findings.length + 1} — Delivery & Pacing`,
+      topic: `${topic} Delivery`,
+      observation: `Students reported pacing friction during this segment, indicating the delivery was either repetitive or needed clearer structure.`,
+      feedbackSummary: `${groupCount} reaction${groupCount > 1 ? "s" : ""}`,
+      primaryReason: topReason,
+      counts,
+      recommendations: [
+        `Condense repetitive explanations and vary lecture pacing with live coding demonstrations.`,
+        `Connect this topic directly to a real-world software scenario to highlight practical relevance.`,
+      ],
+      suggestion: `Condense repetitive explanations for ${topic} and connect the topic to a concrete real-world software scenario.`,
+    });
+  }
+
+  // 5. Positive Engagement Finding
+  if (clusters.positiveEngagement.length > 0 && (findings.length < 2 || counts.engaging > counts.difficult)) {
+    const groupCount = clusters.positiveEngagement.length;
+    const topReason = clusters.positiveEngagement[0]?.label || "Interesting examples (applications)";
+
+    findings.push({
+      id: findings.length + 1,
+      category: "Engagement & Examples",
+      title: `Finding ${findings.length + 1} — High Engagement`,
+      topic: `${topic} Examples`,
+      observation: `Students responded with strong engagement and positive interest to the explanation style and examples in this segment.`,
+      feedbackSummary: `${groupCount} Engaging response${groupCount > 1 ? "s" : ""}`,
+      primaryReason: topReason,
+      counts,
+      recommendations: [
+        `Maintain this instructional format of concrete, relatable examples throughout upcoming topics.`,
+        `Use this section's explanation structure as a template for more challenging upcoming concepts.`,
+      ],
+      suggestion: `Maintain this instructional format of concrete examples and use this section as a template for upcoming topics.`,
+    });
+  }
+
+  // Fallback if no specific clusters triggered but feedback exists
+  if (findings.length === 0 && total > 0) {
+    findings.push({
+      id: 1,
+      category: "Lecture Concept Analysis",
+      title: `Finding 1 — ${topic}`,
+      topic: topic,
+      observation: `Students submitted feedback regarding ${topic} during this timeline segment with primary focus on "${topOverallReason}".`,
+      feedbackSummary: `${total} total reaction${total > 1 ? "s" : ""}`,
+      primaryReason: topOverallReason,
+      counts,
+      recommendations: [
+        `Review the core steps of ${topic} and provide an additional step-by-step example.`,
+        `Pause for quick check-in questions to address questions on "${topOverallReason}".`,
+      ],
+      suggestion: `Review the core steps of ${topic} with a step-by-step example directly addressing "${topOverallReason}".`,
+    });
+  }
+
+  return findings;
 }
 
 /**
@@ -308,90 +383,53 @@ const getAIAnalysis = async (req, res) => {
 
     const timelineLabel = `${formatTime(startSec)} – ${formatTime(endSec)}`;
 
-    // 1. VIDEO ANALYSIS / TRANSCRIPT FOR TIMESTAMP
-    const videoId = extractVideoId(lesson.youtube_link || "");
-    const transcriptSnippet = await getTranscriptSnippet(videoId, startSec, endSec);
-    let exactTopic = extractExactTopic(lesson.name || "Lecture Topic", transcriptSnippet, startSec, endSec);
+    // 1. Fetch bookmarks for lesson to check if any match this timeline
+    let bookmarkTopic = null;
+    if (Array.isArray(lesson.bookmarks) && lesson.bookmarks.length > 0) {
+      const bmarks = await Bookmark.find({ _id: { $in: lesson.bookmarks } }).lean();
+      const matched = bmarks.find((b) => b.time_from <= endSec && b.time_to >= startSec && b.topic);
+      if (matched) bookmarkTopic = matched.topic;
+    }
 
-    // 2. DEBE REASONS FOR SAME TIMESTAMP
+    // 2. Fetch transcript for exact timeline window
+    const videoId = extractVideoId(lesson.youtube_link || "");
+    const transcriptData = await getTranscriptSnippet(videoId, startSec, endSec);
+    const timelineTopic = identifyTimelineTopic(
+      lesson,
+      bookmarkTopic,
+      transcriptData.text,
+      startSec,
+      endSec
+    );
+
+    // 3. Fetch feedbacks for this exact timeline segment
     const allFeedbacks = await Feedback.find({ lesson: lesson._id }).lean();
     const currentFeedbacks = allFeedbacks.filter(
       (fb) => fb.seconds >= startSec && fb.seconds <= endSec
     );
 
-    const summary = summarizeFeedbackWithReasons(currentFeedbacks);
-
-    if (summary.total === 0) {
+    // 4. Insufficient feedback check (Requirement 6)
+    if (currentFeedbacks.length === 0) {
       return res.json({
         success: true,
         hasData: false,
         insufficientData: true,
-        message: "There is insufficient feedback data recorded for this video segment to generate an AI finding.",
+        message: `There is insufficient feedback data recorded for this video segment (${timelineLabel}) to generate an AI finding.`,
         videoName: lesson.name || "Lecture",
         timeSegment: timelineLabel,
-        topic: exactTopic,
+        topic: timelineTopic,
         findings: [],
         finding: null,
       });
     }
 
-    const topReasons = Object.entries(summary.reasonCounts).sort((a, b) => b[1] - a[1]);
-    const primaryReason = topReasons[0] ? topReasons[0][0] : "Student difficulty reactions";
-    const primaryCount = topReasons[0] ? topReasons[0][1] : summary.total;
+    // 5. Analyze student feedback
+    const summary = analyzeTimelineFeedback(currentFeedbacks);
 
-    // 3. TOPIC + REASON ANALYSIS & RECOMMENDATION
-    let observation = `[AI Finding - ${timelineLabel}] Topic: "${exactTopic}". DEBE Reason: "${primaryReason}" (${primaryCount} reaction${primaryCount > 1 ? "s" : ""}).`;
-    let recommendation = synthesizeTopicAndReasonRecommendation(
-      exactTopic,
-      timelineLabel,
-      primaryReason,
-      primaryCount,
-      summary
-    );
+    // 6. Generate multiple grounded findings & recommendations
+    const findings = generateTimelineFindings(timelineTopic, timelineLabel, summary);
 
-    const prompt = `You are the Tcherly AI Pedagogical Assistant. Synthesize the video transcript and student DEBE feedback reasons into a specific teaching recommendation.
-
-Video Segment Timestamp: ${timelineLabel}
-Lesson Title: "${lesson.name}"
-Transcript Snippet for this timestamp: "${(transcriptSnippet || "").substring(0, 800)}"
-Student DEBE Reasons for this timestamp: "${primaryReason}" (${primaryCount} responses)
-
-INSTRUCTIONS:
-1. Identify the EXACT topic/concept being explained in this transcript window.
-2. Formulate 1 specific recommendation using the format:
-   "Explain [Exact Topic] by [action addressing DEBE Reason]. Use [concrete instructional strategy]."
-
-Return JSON in EXACTLY this format:
-{
-  "topic": "exact topic name from video",
-  "observation": "1 sentence finding description",
-  "recommendation": "1 specific teaching recommendation"
-}`;
-
-    // Try Hugging Face Inference API
-    const hfRes = await callHuggingFaceInference(prompt, exactTopic, primaryReason, timelineLabel);
-    if (hfRes && hfRes.recommendation) {
-      recommendation = hfRes.recommendation;
-      if (hfRes.topic) exactTopic = hfRes.topic;
-      if (hfRes.observation) observation = hfRes.observation;
-    } else {
-      // Try Gemini LLM for high precision Topic + Reason synthesis if API key is present
-      const llmRes = await callGemini(prompt);
-      if (llmRes && llmRes.recommendation) {
-        recommendation = llmRes.recommendation;
-        if (llmRes.topic) exactTopic = llmRes.topic;
-        if (llmRes.observation) observation = llmRes.observation;
-      }
-    }
-
-    const finding = {
-      topic: exactTopic,
-      observation,
-      suggestion: recommendation,
-      timeSegment: timelineLabel,
-      reason: primaryReason,
-      count: primaryCount,
-    };
+    const primaryFinding = findings[0] || null;
 
     return res.json({
       success: true,
@@ -399,9 +437,9 @@ Return JSON in EXACTLY this format:
       insufficientData: false,
       videoName: lesson.name || "Lecture",
       timeSegment: timelineLabel,
-      topic: exactTopic,
-      findings: [finding],
-      finding,
+      topic: timelineTopic,
+      findings,
+      finding: primaryFinding,
     });
   } catch (error) {
     console.error("[AI Controller] Error:", error.message || error);
@@ -431,7 +469,7 @@ const askAI = async (req, res) => {
     }
 
     const allFeedbacks = await Feedback.find({ lesson: lesson._id }).lean();
-    const overallSummary = summarizeFeedbackWithReasons(allFeedbacks);
+    const summary = analyzeTimelineFeedback(allFeedbacks);
 
     if (allFeedbacks.length === 0) {
       return res.json({
@@ -441,7 +479,7 @@ const askAI = async (req, res) => {
       });
     }
 
-    const answer = `For "${lesson.name}", student feedback totals: ${overallSummary.counts.difficult} Difficult, ${overallSummary.counts.easy} Easy, ${overallSummary.counts.boring} Boring, ${overallSummary.counts.engaging} Engaging across ${overallSummary.total} total reactions.`;
+    const answer = `For "${lesson.name}", student feedback totals: ${summary.counts.difficult} Difficult, ${summary.counts.easy} Easy, ${summary.counts.boring} Boring, ${summary.counts.engaging} Engaging across ${summary.total} total reactions.`;
 
     return res.json({
       success: true,
