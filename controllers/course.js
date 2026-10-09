@@ -139,7 +139,6 @@ const addNewLesson = async (req, res) => {
         success: false,
         message: "Provide required fields",
       });
-
     const videoId = extractVideoId(youtube_link);
     if (!videoId) {
       return res.status(400).send({
@@ -158,7 +157,6 @@ const addNewLesson = async (req, res) => {
       console.warn("ADD LESSON WARNING: Could not fetch YouTube duration:", metaErr.message || metaErr);
       durationSeconds = 0;
     }
-
     const { id } = req.params;
     const user_id = req.user ? req.user._id : null;
     const unique_name = dashIt(name);
@@ -209,9 +207,13 @@ const addNewLesson = async (req, res) => {
     });
   } catch (error) {
     console.error("ADD LESSON ERROR:", error);
+    const message =
+      error.message && error.message.includes("YouTube")
+        ? error.message
+        : "Could not save lesson. Check the YouTube URL and try again.";
     return res.status(500).send({
       success: false,
-      message: "Internal server error while saving lesson",
+      message,
     });
   }
 };
