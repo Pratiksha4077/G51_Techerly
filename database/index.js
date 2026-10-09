@@ -19,7 +19,7 @@ class CreateConnection {
   }
   getConnection() {
     return this.connection;
-  }
+  } 
 }
 
 const db = new CreateConnection();

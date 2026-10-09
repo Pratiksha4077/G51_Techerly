@@ -576,6 +576,7 @@
     grid-template-areas: ".";
 
     .venn-container {
+<<<<<<< HEAD
       position: absolute;
       inset: 0;
       display: flex;
@@ -594,6 +595,11 @@
       .venn-caption {
         bottom: 2px;
       }
+=======
+      display: flex;
+      justify-content: center;
+      align-items: center;
+>>>>>>> origin/main
     }
   }
 

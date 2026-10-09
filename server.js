@@ -74,14 +74,11 @@ const passport = require("./middleware/passport");
   app.use("/api/sync", require("./routes/sync"));
   app.use("/api/*", (_, __, next) => next(require("http-errors")(404)));
 
-  if (config.app.env === "production") {
-    // TODO: Check if static files exist
-    // While building files, they disappear
-    // detect that and show temporary page with building message and info
-
-    app.use(express.static(path.join(__dirname, "client/build")));
+  const clientBuildPath = path.join(__dirname, "client/build");
+  if (config.app.env === "production" || fs.existsSync(path.join(clientBuildPath, "index.html"))) {
+    app.use(express.static(clientBuildPath));
     app.get("*", (req, res) => {
-      res.sendFile(path.join(__dirname, "client/build/index.html"));
+      res.sendFile(path.join(clientBuildPath, "index.html"));
     });
   }
 

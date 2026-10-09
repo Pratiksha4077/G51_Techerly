@@ -116,4 +116,3 @@ module.exports = {
   extractVideoId,
   getVideoMetadata,
 };
-
