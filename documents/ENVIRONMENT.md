@@ -21,6 +21,9 @@ The backend reads configuration from `.env` in the root project directory via `c
 | `JWT_REFRESH_EXPIRY` | Number | `2592000000` (30 days) | Refresh token expiration lifetime in milliseconds. | Optional |
 | `JWT_SECRET` | String | `setup_dotenv_file_for_security` | Cryptographic secret used by Passport JWT strategies. Must be changed in production. | **Required in Prod** |
 | `GOOGLE_API_KEY` | String | — | Google API key with YouTube Data API v3 enabled. Used when creating a lesson to automatically fetch video length. | Optional for dev |
+| `GEMINI_API_KEY` | String | — | Gemini API key used to generate video-segment findings and teacher recommendations from the transcript and student feedback. Falls back to `GOOGLE_API_KEY` when unset (the Google key must have Gemini API access enabled). | Optional; configure this, `GOOGLE_API_KEY`, or `HF_TOKEN` for AI recommendations |
+| `HF_TOKEN` | String | — | Hugging Face Inference API token used as a fallback AI provider when Gemini is unavailable. | Optional; configure this or `GEMINI_API_KEY` for AI recommendations |
+| `HF_MODEL` | String | `Qwen/Qwen2.5-7B-Instruct:fastest` | Hugging Face Inference Providers chat model used only when the Gemini request fails and an HF token is configured. | Optional |
 | `MG_APIKEY` | String | — | Mailgun API Key. Required to deliver password-reset emails. | Optional for dev |
 | `MG_DOMAIN` | String | — | Mailgun sending domain for outgoing transactional emails. | Optional for dev |
 | `DEPLOYMENT_HOST` | String | — | SSH host/IP address for PM2 production deployment (`ecosystem.config.js`). | Optional |
@@ -36,7 +39,7 @@ The React application (Create React App) reads configuration prefixed with `REAC
 | Variable | Type | Default | Description | Required? |
 |---|---|---|---|---|
 | `PORT` | Number | `8080` | Port for the Webpack dev server. Set in `client/.env`. | Optional |
-| `REACT_APP_API_URL` | String | `http://localhost:3000/api` | Base URL pointing to the Express backend API. In production builds, the client automatically resolves to `/api/`. | Required in dev |
+| `REACT_APP_API_URL` | String | `http://localhost:3000/api` | Base URL for the Express API during local development. When the frontend is accessed from a non-localhost host and this points to localhost, the client uses the same-origin `/api/` path so forwarded ports can proxy API requests and preserve authentication cookies. In production builds, the client automatically resolves to `/api/`. | Optional when using the same-origin API proxy |
 | `REACT_APP_MOBILE_API_URL` | String | — | Optional local static IP for testing student video interactions on mobile devices on the local network. | Optional |
 
 ---

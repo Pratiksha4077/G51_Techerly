@@ -128,24 +128,66 @@ export class VennDiagram extends React.Component {
 
 export function VennDiagrama({ name = "", sets = [], caption = "" }) {
   const chartRef = useRef();
-  const mounted = useRef(false);
   const { activated, range } = useFeedback();
-  const chart = venn.VennDiagram();
+  const chartInstance = useRef(null);
+  if (!chartInstance.current) {
+    chartInstance.current = venn.VennDiagram();
+    chartInstance.current.useViewBox();
+    chartInstance.current.normalize(false);
+    chartInstance.current.duration(0);
+    chartInstance.current.layoutFunction((areas) => {
+      const categories = areas.filter((area) => area.sets.length === 1).map((area) => area.sets[0]);
+      const positions = categories.length === 2
+        ? [{ x: 0, y: 0 }, { x: 1.05, y: 0 }]
+        : categories.length === 3
+          ? [{ x: 0, y: 0 }, { x: 1.05, y: 0 }, { x: 0.525, y: 0.91 }]
+          : categories.map((_, index) => ({
+            x: Math.cos((2 * Math.PI * index) / categories.length),
+            y: Math.sin((2 * Math.PI * index) / categories.length),
+          }));
 
-  chart.useViewBox();
-  chart.duration(0);
+      return categories.reduce((layout, category, index) => {
+        layout[category] = { ...positions[index], radius: 0.85 };
+        return layout;
+      }, {});
+    });
+  }
+  const chart = chartInstance.current;
   // chart.distinct(true);
 
   const drawDiagram = React.useCallback(
-    (reset = false) => {
-      let div;
+    () => {
+      const container = chartRef.current;
+      if (!container) return;
 
-      if (reset && div && div.remove) {
-        div.remove();
-      }
+      const width = container.clientWidth;
+      const height = container.clientHeight - 44;
+      if (width === 0 || height === 0) return;
+      const labelSize = Math.max(12, Math.min(18, Math.min(width, height) * 0.09));
 
-      div = d3.select(chartRef.current);
-      div.datum(sets).call(chart);
+      const div = d3.select(container);
+      const visibleCategories = new Set(
+        sets.filter((area) => area.sets.length === 1 && !area.invisible).map((area) => area.sets[0])
+      );
+      const visibleSets = sets.filter((area) =>
+        area.invisible
+          ? false
+          : area.sets.length === 1 || area.sets.every((category) => visibleCategories.has(category))
+      );
+      const originalCounts = new Map(visibleSets.map((area) => [area.sets.join("|"), area.size]));
+      const chartSets = visibleSets.map((area) =>
+        {
+          const count = originalCounts.get(area.sets.join("|")) ?? area.size;
+          return {
+            ...area,
+            label: String(count),
+            ...(area.sets.length === 1 ? { size: Math.max(area.size, 1) } : {}),
+          };
+        }
+      );
+
+      chart.width(width).height(height).padding(8);
+      div.datum(chartSets).call(chart);
 
       d3.select("body").selectAll(`.venn-tooltip.${name}`).remove();
 
@@ -187,26 +229,24 @@ export function VennDiagrama({ name = "", sets = [], caption = "" }) {
               .style("stroke", "none");
             d3.select(this.parentElement)
               .select("text")
-              .style("opacity", datum.active ? 1 : 0.1)
+              .style("opacity", 1)
               .order();
           });
 
         textSelect
           .style("fill", "#000")
-          .style("font-size", "2rem")
-          .style("opacity", datum.active ? 1 : 0.1)
-          .text((data) => {
-            return data.size > 0 ? data.size : "";
-          });
+          .style("font-size", `${labelSize}px`)
+          .style("opacity", 1)
+          .text(String(originalCounts.get(datum.sets.join("|")) ?? datum.size));
 
         textSelect
           .on("mouseover", function () {
-            d3.select(this).style("font-size", "2.5rem").style("opacity", 1);
+            d3.select(this).style("font-size", `${labelSize * 1.15}px`).style("opacity", 1);
           })
           .on("mouseout", function () {
             d3.select(this)
-              .style("font-size", "2rem")
-              .style("opacity", datum.active ? 1 : 0.1);
+              .style("font-size", `${labelSize}px`)
+              .style("opacity", 1);
           });
       });
 
@@ -214,7 +254,8 @@ export function VennDiagrama({ name = "", sets = [], caption = "" }) {
         .selectAll("g")
         .on("mouseover", function (_, d) {
           tooltip.transition().duration(400).style("opacity", 1).style("display", "inline");
-          tooltip.text(`${Array.from(d.sets).join(", ")} - ${d.size} students`);
+          const count = originalCounts.get(d.sets.join("|")) ?? d.size;
+          tooltip.text(`${Array.from(d.sets).join(", ")} - ${count} students`);
         })
         .on("mousemove", function (event) {
           tooltip.style("left", event.pageX + "px").style("top", event.pageY - 28 + "px");
@@ -227,14 +268,14 @@ export function VennDiagrama({ name = "", sets = [], caption = "" }) {
   );
 
   useEffect(() => {
-    drawDiagram(mounted.current);
+    const container = chartRef.current;
+    if (!container) return undefined;
+
+    drawDiagram();
+    const observer = new ResizeObserver(drawDiagram);
+    observer.observe(container);
+    return () => observer.disconnect();
   }, [activated, range, drawDiagram]);
-
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => (mounted.current = false);
-  }, []);
 
   return (
     <>
@@ -318,11 +359,9 @@ export default function Venn() {
       { sets: ["Difficult"], size: data.venn.difficult || 0, invisible: true, active: difficultActive },
       { sets: ["Easy"], size: data.venn.easy || 0, invisible: true, active: easyActive },
       { sets: ["Boring"], size: data.venn.boring || 0, color: colors.boring, active: boringActive },
-      { sets: ["Engaging"], size: data.venn.engaging || 0, invisible: true, active: engagingActive },
+      { sets: ["Engaging"], size: data.venn.engaging || 0, color: colors.engaging, active: engagingActive },
       { sets: ["Engaging", "Boring"], size: data.venn.boring_engaging || 0, color: colors.boring_engaging, active: boringActive && engagingActive },
     ];
-
-    const activatedKey = safeActivated.join(",");
 
     return refreshing ? (
       <Loader asDiv />
@@ -339,10 +378,10 @@ export default function Venn() {
           </div>
         </div>
         <div className="td-venn-left">
-          {toggleType ? <VennDiagrama caption="Engaging - Difficult - Boring" name="set1" sets={venn1} key={activatedKey + 1} /> : <VennDiagrama caption="Difficult - Easy" name="set3" sets={venn3} key={activatedKey + 3} />}
+          {toggleType ? <VennDiagrama caption="Engaging - Difficult - Boring" name="set1" sets={venn1} /> : <VennDiagrama caption="Difficult - Easy" name="set3" sets={venn3} />}
         </div>
         <div className="td-venn-right">
-          {toggleType ? <VennDiagrama caption="Engaging - Easy - Boring" name="set2" sets={venn2} key={activatedKey + 2} /> : <VennDiagrama caption="Boring - Engaging" name="set4" sets={venn4} key={activatedKey + 4} />}
+          {toggleType ? <VennDiagrama caption="Engaging - Easy - Boring" name="set2" sets={venn2} /> : <VennDiagrama caption="Boring - Engaging" name="set4" sets={venn4} />}
         </div>
       </>
     );

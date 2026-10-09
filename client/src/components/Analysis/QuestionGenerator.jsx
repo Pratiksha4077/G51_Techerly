@@ -1,5 +1,5 @@
 import useFeedback from "provider/feedback";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { Modal, Button, Form } from "react-bootstrap";
 import { useFormik } from "formik";
 import { useAuth } from "provider/auth";
@@ -14,7 +14,8 @@ function QuestionGenerator() {
 
   const [aiFindings, setAiFindings] = useState([]);
   const [loadingAI, setLoadingAI] = useState(false);
-  const subs = useRef(true);
+  const [aiError, setAIError] = useState(null);
+  const [aiInfo, setAIInfo] = useState(null);
 
   const [showModal, setShowModal] = useState({
     add: false,
@@ -31,39 +32,46 @@ function QuestionGenerator() {
     if (!lessonId || !range) return;
 
     setLoadingAI(true);
+    setAIError(null);
+    setAIInfo(null);
+    setAiFindings([]);
     const minVal = range[0] || 0;
     const maxVal = range[1] || (lesson ? lesson.minutes : 0);
+    let active = true;
 
     request("GET", `/lessons/${lessonId}/ai-analysis?min=${minVal}&max=${maxVal}`)
       .then(({ data: res }) => {
-        if (!subs.current) return;
-        if (res && res.success && Array.isArray(res.findings) && res.findings.length > 0) {
-          setAiFindings(res.findings);
-        } else if (res && res.success && res.finding) {
-          setAiFindings([res.finding]);
-        } else if (res && res.insufficientData) {
+        if (!active) return;
+        if (res && res.success && res.insufficientData) {
           setAiFindings([
             {
-              topic: res.topic || res.videoName || "Lecture Concept",
-              observation: `[${res.timeSegment}] Insufficient student feedback data recorded for this timestamp range.`,
-              suggestion: "Collect student reactions during video playback to generate timestamp-driven AI findings and suggestions.",
+              topic: res.topic || "No finding generated",
+              observation: res.message || "There is not enough student feedback in this segment to generate an AI finding.",
+              suggestion: null,
               timeSegment: res.timeSegment,
               insufficient: true,
             },
           ]);
         } else {
-          setAiFindings([]);
+          const findings = Array.isArray(res?.findings) ? res.findings : (res?.finding ? [res.finding] : []);
+          if (res?.success && findings.length > 0) {
+            setAiFindings(findings);
+          } else if (res?.success && res.noSignificantPattern) {
+            setAIInfo(res.message || "The AI did not identify a sufficiently supported pattern in this segment.");
+          } else {
+            setAIError(res?.message || "AI analysis is unavailable for this segment.");
+          }
         }
       })
-      .catch(() => {
-        if (subs.current) setAiFindings([]);
+      .catch((err) => {
+        if (active) setAIError(err?.response?.data?.message || "Unable to load AI recommendations.");
       })
       .finally(() => {
-        if (subs.current) setLoadingAI(false);
+        if (active) setLoadingAI(false);
       });
 
     return () => {
-      subs.current = true;
+      active = false;
     };
   }, [range, lessonId, lesson, request]);
 
@@ -284,32 +292,100 @@ function QuestionGenerator() {
                 <div className="c2 text-muted">
                   <i className="fa fa-spinner fa-spin mr-1" /> Analyzing timestamp feedback & DEBE reasons...
                 </div>
-                <div className="c3 text-muted">Generating suggestions...</div>
+                <div className="c3 text-muted">Generating an AI recommendation from the video transcript and feedback...</div>
                 <div className="c4">
                   <span className="badge badge-secondary p-1">Loading</span>
                 </div>
               </div>
             ) : (
-              aiFindings.map((item, idx) => (
+                <>
+                {aiError && (
+                  <div className="td-qgat ai-row-loading" key="ai-finding-error">
+                    <div className="c1" style={{ fontWeight: 700 }}>AI</div>
+                    <div className="c2 text-muted">{aiError}</div>
+                    <div className="c3 text-muted">No generated recommendation is available for this segment.</div>
+                    <div className="c4"><span className="badge badge-secondary p-1">Unavailable</span></div>
+                  </div>
+                )}
+                {aiInfo && (
+                  <div className="td-qgat ai-row-loading" key="ai-finding-info">
+                    <div className="c1" style={{ fontWeight: 700 }}>AI</div>
+                    <div className="c2 text-muted">No sufficiently supported finding</div>
+                    <div className="c3 text-muted">{aiInfo}</div>
+                    <div className="c4"><span className="badge badge-secondary p-1">No pattern</span></div>
+                  </div>
+                )}
+                {aiFindings.map((item, idx) => {
+                  const evidence = item.evidence || {};
+                  const counts = evidence.counts || {};
+                  const percentages = evidence.percentages || {};
+                  const categorySummary = ["difficult", "easy", "boring", "engaging"]
+                    .map((category) => `${category}: ${counts[category] || 0} (${percentages[category] || 0}%)`)
+                    .join("; ");
+                  const reasons = Object.entries(evidence.reasonCounts || {})
+                    .map(([reason, count]) => `${reason} (${count})`)
+                    .join("; ");
+                  const trend = Object.entries(evidence.percentagePointChangeFromPreviousWindow || {})
+                    .filter(([, change]) => change !== null && change !== 0)
+                    .map(([category, change]) => `${category} ${change > 0 ? "+" : ""}${change} percentage points`)
+                    .join("; ");
+
+                  return (
                 <div className="td-qgat ai-row-highlight" key={`ai-finding-${idx}`}>
                   <div className="c1" style={{ fontWeight: 700, color: "#4f46e5" }}>AI</div>
                   <div className="c2" style={{ fontWeight: 500, color: "#1e1b4b" }}>
-                    <span style={{ fontSize: "0.72rem", background: "#e0e7ff", color: "#3730a3", padding: "2px 6px", borderRadius: "4px", marginRight: "6px", fontWeight: 700 }}>
-                      AI FINDING
-                    </span>
-                    {item.observation}
+                      <div>
+                        <span style={{ fontSize: "0.72rem", background: "#e0e7ff", color: "#3730a3", padding: "2px 6px", borderRadius: "4px", marginRight: "6px", fontWeight: 700 }}>
+                          AI FINDING
+                        </span>
+                        <strong>Topic: {item.topic}</strong> | Segment: {item.timeSegment}
+                      </div>
+                      <div><strong>Observation:</strong> {item.observation}</div>
+                      {!item.insufficient && item.transcriptSummary && (
+                        <div><strong>Transcript context:</strong> {item.transcriptSummary}</div>
+                      )}
+                      {item.transcriptExcerpt && (
+                        <div><strong>Transcript excerpt:</strong> {item.transcriptExcerpt}</div>
+                      )}
+                      {!item.insufficient && (
+                        <div>
+                          <strong>Supporting evidence:</strong> {evidence.responseCount || 0} feedback responses; {evidence.respondentCount || 0} identified respondents
+                          {evidence.unidentifiedResponses ? `; ${evidence.unidentifiedResponses} responses without respondent IDs` : ""}. {categorySummary}
+                          {reasons ? `; reasons: ${reasons}` : ""}
+                          {trend ? `; change from previous interval: ${trend}` : ""}
+                        </div>
+                      )}
+                      {!item.insufficient && !item.transcriptExcerpt && (
+                        <div><strong>Transcript alignment:</strong> {item.timestampAlignment}</div>
+                      )}
                   </div>
                   <div className="c3" style={{ color: "#064e3b" }}>
                     <span style={{ fontSize: "0.72rem", background: "#d1fae5", color: "#065f46", padding: "2px 6px", borderRadius: "4px", marginRight: "6px", fontWeight: 700 }}>
-                      SUGGESTION
+                        {item.insufficient ? "FEEDBACK NEEDED" : "AI RECOMMENDATION"}
                     </span>
-                    {item.suggestion}
+                      {item.suggestion ? (
+                        <>
+                          <div><strong>Recommendation:</strong> {item.suggestion}</div>
+                          {item.whyRecommended && <div><strong>Why recommended:</strong> {item.whyRecommended}</div>}
+                          {Array.isArray(item.interventions) && item.interventions.length > 0 && (
+                            <div><strong>Suggested intervention:</strong> {item.interventions.join("; ")}</div>
+                          )}
+                          {item.expectedOutcome && <div><strong>Expected outcome:</strong> {item.expectedOutcome}</div>}
+                          <div><strong>Relevant video segment:</strong> {item.timeSegment}</div>
+                        </>
+                      ) : (
+                        <div>No AI recommendation: this segment needs more student feedback.</div>
+                      )}
                   </div>
                   <div className="c4">
-                    <span className="badge badge-info p-1" style={{ fontSize: "0.7rem" }}>AI Auto</span>
+                      <span className="badge badge-info p-1" style={{ fontSize: "0.7rem" }}>
+                        {item.insufficient ? "Insufficient data" : item.provider === "huggingface" ? "HF AI" : "Gemini AI"}
+                      </span>
                   </div>
                 </div>
-              ))
+                  );
+                })}
+                </>
             )}
 
             {/* Manually Added Questions */}
@@ -332,7 +408,7 @@ function QuestionGenerator() {
               );
             })}
 
-            {aiFindings.length === 0 && manualQuestions.length === 0 && !loadingAI && (
+            {aiFindings.length === 0 && manualQuestions.length === 0 && !loadingAI && !aiError && !aiInfo && (
               <div className="td-qgat text-center text-muted p-2">
                 No questions or findings added yet. Click "Add Question" to add manually.
               </div>

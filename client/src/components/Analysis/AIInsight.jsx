@@ -39,8 +39,10 @@ function AIInsight() {
             setError(res?.message || "AI analysis unavailable.");
           }
         })
-        .catch(() => {
-          if (subs.current) setError("Unable to load AI analysis.");
+        .catch((err) => {
+          if (subs.current) {
+            setError(err?.response?.data?.message || "Unable to load AI analysis.");
+          }
         })
         .finally(() => {
           if (subs.current) setLoading(false);

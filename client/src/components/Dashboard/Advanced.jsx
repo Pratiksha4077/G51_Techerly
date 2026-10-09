@@ -53,10 +53,10 @@ function AdvancedDashboard({ dummyPlayer = false }) {
               <div className="td-clickdist">
                 <TeacherDashboardChild className="td-clickdist-content">
                   <div className="td-venn-content">
-                    <Venn key={Date.now()} />
+                    <Venn />
                   </div>
                   <div className="td-radial">
-                    <Radial />
+                    <Radial donut />
                   </div>
                 </TeacherDashboardChild>
               </div>

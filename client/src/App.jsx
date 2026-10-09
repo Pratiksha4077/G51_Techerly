@@ -68,6 +68,19 @@ class App extends Component {
           <Route key="register" path="/register" component={RegisterPage} exact />
           <Route key="forgot-password" path="/password/forgot" component={ForgotPasswordPage} exact />
           <Route key="reset-password" path="/password/reset" component={ResetPasswordPage} exact />
+          <Route
+            key="lesson-dashboard"
+            path="/l/:id/dashboard"
+            exact
+            render={({ location }) => (
+              <Redirect
+                to={{
+                  pathname: "/login",
+                  state: { from: location.pathname },
+                }}
+              />
+            )}
+          />
           <Route key="lesson-id" path="/l/:id" component={LessonId} exact />
           <Route key="research" path="/research" component={ResearchPage} exact />
           <Route key="guidelines" path="/guidelines" component={TeacherGuidelinesPage} exact />

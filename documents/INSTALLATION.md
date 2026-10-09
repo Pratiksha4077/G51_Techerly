@@ -78,7 +78,7 @@ cp client/.env.example client/.env
 ```
 Key variables:
 - `PORT`: Frontend development server port (default: `8080`).
-- `REACT_APP_API_URL`: Backend API endpoint (default: `"http://localhost:3000/api"`).
+- `REACT_APP_API_URL`: Backend API endpoint for local frontend access (default: `"http://localhost:3000/api"`). When opening the frontend through a forwarded port, the client uses the same-origin `/api/` path for loopback API URLs so authentication cookies are preserved through the development proxy.
 
 > For a complete breakdown of all configuration parameters, see [ENVIRONMENT.md](ENVIRONMENT.md).
 
@@ -154,4 +154,3 @@ yarn generate --email researcher@example.com --remove
 ## Production Deployment
 
 For complete instructions on deploying to a production Linux server using PM2, Nginx reverse proxy, Let's Encrypt SSL, and automated deployment hooks, refer to [DEPLOYMENT.md](DEPLOYMENT.md).
-

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Form, InputGroup, Button, Spinner, Alert } from "react-bootstrap";
-import { Link, useHistory } from "react-router-dom";
+import { Link, useHistory, useLocation } from "react-router-dom";
 import { useAuth } from "provider/auth";
 
 import { Formik } from "formik";
@@ -19,6 +19,7 @@ function LoginForm() {
 
   const { login } = useAuth();
   const history = useHistory();
+  const location = useLocation();
 
   useEffect(() => {
     subscribed.current = true;
@@ -41,7 +42,12 @@ function LoginForm() {
 
         if (error) setStatus({ loginForm: error });
         else {
-          history.push("/dashboard");
+          const requestedPath = location.state && location.state.from;
+          const destination =
+            typeof requestedPath === "string" && /^\/l\/[^/]+\/dashboard$/.test(requestedPath)
+              ? requestedPath
+              : "/dashboard";
+          history.push(destination);
         }
       }
     } catch (error) {
