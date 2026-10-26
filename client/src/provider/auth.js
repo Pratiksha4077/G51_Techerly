@@ -79,7 +79,17 @@ function useProvideAuth() {
 
       return ["There was an error in logging in, try again.", false];
     } catch (error) {
-      return ["The email or password was incorrect.", false];
+      const status = error.response && error.response.status;
+      if (!error.response) {
+        return ["Unable to reach the login server. Check that it is running and try again.", false];
+      }
+      if (status === 401) {
+        return ["The email or password was incorrect.", false];
+      }
+      if (status >= 500) {
+        return ["The login server encountered an error. Please try again shortly.", false];
+      }
+      return ["The login request was invalid. Check the email and password fields and try again.", false];
     } finally {
       if (subs.current) setLoading(false);
     }

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import DebeDonutChart from "./DebeDonutChart";
+import HeatmapSvg from "components/HeatmapSvg";
 import useFeedback from "provider/feedback";
 import { Form } from "react-bootstrap";
 
@@ -81,7 +82,6 @@ function Radial({ donut = false }) {
           </div>
         </div>
         <div className="child-caption">DEBE Distribution</div>
-<<<<<<< HEAD
         {donut ? (
           <div className="td-donut-chart" role="group" aria-label={`DEBE distribution: ${values.map(({ label, value }) => `${label} ${value}`).join(", ")}`}>
             <div className="td-donut-legend td-donut-legend-top">
@@ -154,10 +154,6 @@ function Radial({ donut = false }) {
           </div>
         ) : toggleRadial ? (
           <HeatmapSvg active={active} easyAll={data.radial.easy} boringAll={data.radial.boring} engagingAll={data.radial.engaging} difficultAll={data.radial.difficult} threshold={threshold} />
-=======
-        {toggleRadial ? (
-          <DebeDonutChart active={active} easyAll={data.radial.easy} boringAll={data.radial.boring} engagingAll={data.radial.engaging} difficultAll={data.radial.difficult} threshold={threshold} />
->>>>>>> origin/main
         ) : (
           <DebeDonutChart students active={active} easyAll={data.unique.easy} boringAll={data.unique.boring} engagingAll={data.unique.engaging} difficultAll={data.unique.difficult} total={validResponses} threshold={threshold} />
         )}

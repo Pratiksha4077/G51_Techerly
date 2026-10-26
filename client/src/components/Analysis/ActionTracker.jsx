@@ -1,9 +1,10 @@
 import useFeedback from "provider/feedback";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Select from "react-select";
 import { Button as BSButton, Modal, Button, Form } from "react-bootstrap";
 import { useFormik } from "formik";
 import { useAuth } from "provider/auth";
+import { FiArrowLeft, FiMaximize2 } from "react-icons/fi";
 
 function ActionTracker() {
   const { currentBookmark, setCurrentBookmark, questions, actions, setActions } = useFeedback();
@@ -14,6 +15,23 @@ function ActionTracker() {
     edit: false,
     delete: false,
   });
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!isExpanded) return undefined;
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") setIsExpanded(false);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, [isExpanded]);
 
   const addFormik = useFormik({
     initialValues: {
@@ -241,7 +259,7 @@ function ActionTracker() {
         </Modal.Footer>
       </Modal>
 
-      <div className="td-actions-taken">
+      <div className={`td-actions-taken${isExpanded ? " td-panel-expanded" : ""}`}>
         <div className="td-qgat-container">
           <div className="td-qgat-header">
             <div className="td-qgat header-row">
@@ -249,8 +267,21 @@ function ActionTracker() {
               <div className="c2">What action have I taken?</div>
               <div className="c3">Any future action items?</div>
               <div className="c4">
+                <div className="td-panel-header-actions">
+                  <Button
+                    type="button"
+                    variant="light"
+                    size="sm"
+                    className="td-panel-expand-control"
+                    title={isExpanded ? "Back to dashboard" : "Expand action tracker"}
+                    aria-label={isExpanded ? "Back to dashboard" : "Expand action tracker"}
+                    onClick={() => setIsExpanded((expanded) => !expanded)}
+                  >
+                    {isExpanded ? <><FiArrowLeft aria-hidden="true" /><span className="td-panel-back-label">Back to dashboard</span></> : <FiMaximize2 aria-hidden="true" />}
+                  </Button>
                 <div className="btn btn-none nd-btn-save" onClick={handleShowModal("add")}>
                   Add Action
+                </div>
                 </div>
               </div>
             </div>

@@ -4,6 +4,94 @@ import { Modal, Button, Form } from "react-bootstrap";
 import { useFormik } from "formik";
 import { useAuth } from "provider/auth";
 import { useParams } from "react-router-dom";
+import { FiArrowLeft, FiMaximize2 } from "react-icons/fi";
+
+function ParticipationClusterPanel({ participation }) {
+  if (!participation) return null;
+
+  const groups = [
+    { key: "noFeedback", label: "No feedback" },
+    { key: "oneResponse", label: "1 response" },
+    { key: "twoToThreeResponses", label: "2–3 responses" },
+    { key: "fourOrMoreResponses", label: "4+ responses" },
+  ];
+  const renderFrequencyGroups = (data) => groups.map((group) => {
+    const count = data.feedbackFrequency?.[group.key] || 0;
+    const percentage = participation.watchedStudentCount > 0
+      ? Math.round((count / participation.watchedStudentCount) * 100)
+      : 0;
+
+    return (
+      <div className="ai-participation-group" key={group.key}>
+        <div className="ai-participation-group-heading">
+          <span>{group.label}</span>
+          <strong>{count} <small>({percentage}%)</small></strong>
+        </div>
+        <div
+          className="ai-participation-track"
+          role="img"
+          aria-label={`${group.label}: ${count} students, ${percentage}%`}
+        >
+          <span className={`ai-participation-fill ai-participation-${group.key}`} style={{ width: `${percentage}%` }} />
+        </div>
+      </div>
+    );
+  });
+
+  const renderBusiestIntervals = (intervals) => (
+    intervals && intervals.length > 0 ? (
+      <ol className="ai-participation-peaks">
+        {intervals.map((interval) => (
+          <li key={interval.timeSegment}>
+            <strong>{interval.timeSegment}</strong>
+            <span>{interval.responseCount} responses · {interval.respondentCount} respondents</span>
+          </li>
+        ))}
+      </ol>
+    ) : (
+      <p className="ai-participation-empty">No timestamped feedback in this period.</p>
+    )
+  );
+
+  const renderPeriod = (title, data) => (
+    <section className="ai-participation-period">
+      <h6>{title}</h6>
+      <div className="ai-participation-period-summary">
+        <span><strong>{data.activeWatchedStudents}</strong> of {participation.watchedStudentCount} students gave feedback</span>
+        <span><strong>{data.responseCount}</strong> total responses</span>
+      </div>
+      {renderFrequencyGroups(data)}
+      {(data.anonymousRespondents > 0 || data.otherIdentifiedRespondents > 0 || data.unidentifiedResponses > 0) && (
+        <p className="ai-participation-anonymous">
+          Additional records not matched to the opened-lesson student list: {data.anonymousRespondents} anonymous respondent(s),
+          {` ${data.otherIdentifiedRespondents} other identified respondent(s), ${data.unidentifiedResponses} unidentified response(s)`}.
+        </p>
+      )}
+      <div className="ai-participation-peak-heading">Busiest 5-minute intervals</div>
+      {renderBusiestIntervals(data.busiestIntervals)}
+    </section>
+  );
+
+  return (
+    <section className="ai-participation-panel" aria-label="Student feedback participation clusters">
+      <div className="ai-participation-heading">
+        <span className="ai-participation-icon" aria-hidden="true"><i className="fa fa-users" /></span>
+        <div>
+          <h5>Student participation clusters</h5>
+          <p>Anonymous groups use 0, 1, 2–3, and 4+ responses per student; names and IDs are not displayed.</p>
+        </div>
+      </div>
+      <p className="ai-participation-roster">
+        Comparison group: <strong>{participation.watchedStudentCount} students who opened this lesson</strong>.
+        This is the lesson viewer count, not the course enrollment total.
+      </p>
+      <div className="ai-participation-periods">
+        {renderPeriod("Selected segment", participation.selectedRange)}
+        {renderPeriod("Entire lesson", participation.wholeLesson)}
+      </div>
+    </section>
+  );
+}
 
 function QuestionGenerator() {
   const { lesson, range, currentBookmark, setCurrentBookmark, questions, setQuestions } = useFeedback();
@@ -16,6 +104,23 @@ function QuestionGenerator() {
   const [loadingAI, setLoadingAI] = useState(false);
   const [aiError, setAIError] = useState(null);
   const [aiInfo, setAIInfo] = useState(null);
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!isExpanded) return undefined;
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") setIsExpanded(false);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, [isExpanded]);
 
   const [showModal, setShowModal] = useState({
     add: false,
@@ -49,6 +154,7 @@ function QuestionGenerator() {
               observation: res.message || "There is not enough student feedback in this segment to generate an AI finding.",
               suggestion: null,
               timeSegment: res.timeSegment,
+              participation: res.participation,
               insufficient: true,
             },
           ]);
@@ -270,7 +376,7 @@ function QuestionGenerator() {
         </Modal.Footer>
       </Modal>
 
-      <div className="td-questions-container">
+      <div className={`td-questions-container${isExpanded ? " td-panel-expanded" : ""}`}>
         <div className="td-qgat-container">
           <div className="td-qgat-header">
             <div className="td-qgat header-row">
@@ -278,8 +384,21 @@ function QuestionGenerator() {
               <div className="c2">Question (or finding) based on analysis</div>
               <div className="c3">What can be done?</div>
               <div className="c4">
+                <div className="td-panel-header-actions">
+                  <Button
+                    type="button"
+                    variant="light"
+                    size="sm"
+                    className="td-panel-expand-control"
+                    title={isExpanded ? "Back to dashboard" : "Expand AI findings"}
+                    aria-label={isExpanded ? "Back to dashboard" : "Expand AI findings"}
+                    onClick={() => setIsExpanded((expanded) => !expanded)}
+                  >
+                    {isExpanded ? <><FiArrowLeft aria-hidden="true" /><span className="td-panel-back-label">Back to dashboard</span></> : <FiMaximize2 aria-hidden="true" />}
+                  </Button>
                 <div className="btn btn-none nd-btn-save" onClick={handleShowModal("add")}>
                   Add Question
+                </div>
                 </div>
               </div>
             </div>
@@ -292,17 +411,12 @@ function QuestionGenerator() {
                 <div className="c2 text-muted">
                   <i className="fa fa-spinner fa-spin mr-1" /> Analyzing timeline video content & student feedback...
                 </div>
-<<<<<<< HEAD
                 <div className="c3 text-muted">Generating an AI recommendation from the video transcript and feedback...</div>
-=======
-                <div className="c3 text-muted">Generating timeline findings & recommendations...</div>
->>>>>>> origin/main
                 <div className="c4">
                   <span className="badge badge-secondary p-1">Loading</span>
                 </div>
               </div>
             ) : (
-<<<<<<< HEAD
                 <>
                 {aiError && (
                   <div className="td-qgat ai-row-loading" key="ai-finding-error">
@@ -324,153 +438,176 @@ function QuestionGenerator() {
                   const evidence = item.evidence || {};
                   const counts = evidence.counts || {};
                   const percentages = evidence.percentages || {};
-                  const categorySummary = ["difficult", "easy", "boring", "engaging"]
-                    .map((category) => `${category}: ${counts[category] || 0} (${percentages[category] || 0}%)`)
-                    .join("; ");
-                  const reasons = Object.entries(evidence.reasonCounts || {})
-                    .map(([reason, count]) => `${reason} (${count})`)
-                    .join("; ");
-                  const trend = Object.entries(evidence.percentagePointChangeFromPreviousWindow || {})
-                    .filter(([, change]) => change !== null && change !== 0)
-                    .map(([category, change]) => `${category} ${change > 0 ? "+" : ""}${change} percentage points`)
-                    .join("; ");
+                  const topCategories = Object.entries(percentages)
+                    .filter(([, percentage]) => Number(percentage) > 0)
+                    .sort((first, second) => second[1] - first[1])
+                    .slice(0, 2);
+                  const topReasons = Object.entries(evidence.reasonCounts || {})
+                    .filter(([, count]) => Number(count) > 0)
+                    .sort((first, second) => second[1] - first[1])
+                    .slice(0, 3);
+                  const allReasons = Object.entries(evidence.reasonCounts || {})
+                    .filter(([, count]) => Number(count) > 0)
+                    .sort((first, second) => second[1] - first[1]);
+                  const feedbackCategories = ["difficult", "easy", "boring", "engaging"];
+                  const timelineChanges = Object.entries(evidence.percentagePointChangeFromPreviousWindow || {})
+                    .filter(([, change]) => change !== null && change !== undefined && Number.isFinite(Number(change)));
+                  const evidenceChecks = Array.isArray(item.evidenceValidation?.checked)
+                    ? item.evidenceValidation.checked
+                    : [];
+                  const hasDetails = Boolean(
+                    item.transcriptSummary ||
+                    item.transcriptExcerpt ||
+                    item.whyRecommended ||
+                    item.expectedOutcome ||
+                    item.evidence ||
+                    item.evidenceValidation ||
+                    item.participation
+                  );
 
                   return (
                 <div className="td-qgat ai-row-highlight" key={`ai-finding-${idx}`}>
                   <div className="c1" style={{ fontWeight: 700, color: "#4f46e5" }}>AI</div>
-                  <div className="c2" style={{ fontWeight: 500, color: "#1e1b4b" }}>
-                      <div>
-                        <span style={{ fontSize: "0.72rem", background: "#e0e7ff", color: "#3730a3", padding: "2px 6px", borderRadius: "4px", marginRight: "6px", fontWeight: 700 }}>
-                          AI FINDING
-                        </span>
-                        <strong>Topic: {item.topic}</strong> | Segment: {item.timeSegment}
-                      </div>
-                      <div><strong>Observation:</strong> {item.observation}</div>
-                      {!item.insufficient && item.transcriptSummary && (
-                        <div><strong>Transcript context:</strong> {item.transcriptSummary}</div>
+                  <div className="c2 ai-summary-column">
+                    <div className="ai-summary-heading">
+                      <span className="ai-summary-tag">AI FINDING</span>
+                      <strong>{item.topic}</strong>
+                      {item.timeSegment && <span className="ai-summary-segment">{item.timeSegment}</span>}
+                    </div>
+                    <ul className="ai-summary-list">
+                      {item.observation && <li>{item.observation}</li>}
+                      {!item.insufficient && topCategories.length > 0 && (
+                        <li>
+                          <strong>Feedback pattern:</strong>{" "}
+                          {topCategories.map(([category, percentage]) => `${category}: ${percentage}%`).join("; ")}
+                          {evidence.responseCount ? ` (${evidence.responseCount} responses)` : ""}
+                        </li>
                       )}
-                      {item.transcriptExcerpt && (
-                        <div><strong>Transcript excerpt:</strong> {item.transcriptExcerpt}</div>
+                      {!item.insufficient && topReasons.length > 0 && (
+                        <li>
+                          <strong>Top reasons:</strong>{" "}
+                          {topReasons.map(([reason, count]) => `${reason} (${count})`).join("; ")}
+                        </li>
                       )}
-                      {!item.insufficient && (
-                        <div>
-                          <strong>Supporting evidence:</strong> {evidence.responseCount || 0} feedback responses; {evidence.respondentCount || 0} identified respondents
-                          {evidence.unidentifiedResponses ? `; ${evidence.unidentifiedResponses} responses without respondent IDs` : ""}. {categorySummary}
-                          {reasons ? `; reasons: ${reasons}` : ""}
-                          {trend ? `; change from previous interval: ${trend}` : ""}
-                        </div>
-                      )}
-                      {!item.insufficient && !item.transcriptExcerpt && (
-                        <div><strong>Transcript alignment:</strong> {item.timestampAlignment}</div>
-                      )}
+                    </ul>
+                    {hasDetails && (
+                      <details className="ai-summary-details">
+                        <summary>Transcript and analysis details</summary>
+                        {!item.insufficient && (
+                          <div className="ai-analysis-evidence">
+                            <p><strong>Evidence considered for this finding and recommendation:</strong></p>
+                            <p>
+                              Feedback recorded in {item.timeSegment || "the selected interval"} is the source for the response totals and
+                              reason patterns below. The recommendation is an AI interpretation of these signals, not a measured outcome.
+                            </p>
+                            {item.timestampAlignment && (
+                              <p><strong>Time alignment:</strong> {item.timestampAlignment}</p>
+                            )}
+                            {item.provider && (
+                              <p><strong>AI provider:</strong> {item.provider}</p>
+                            )}
+                            <p>
+                              <strong>Response sample:</strong> {evidence.responseCount || 0} responses from {evidence.respondentCount || 0} identified respondents
+                              {evidence.unidentifiedResponses ? `; ${evidence.unidentifiedResponses} responses could not be linked to an identified respondent` : ""}.
+                            </p>
+                            {(evidence.responseCount || 0) < 3 && (
+                              <p className="ai-analysis-evidence-warning">
+                                Limited sample: fewer than 3 responses were recorded in this interval; treat this as an early signal, not a class-wide conclusion.
+                              </p>
+                            )}
+                            <p><strong>All reaction categories:</strong></p>
+                            <ul>
+                              {feedbackCategories.map((category) => (
+                                <li key={`factor-${idx}-${category}`}>
+                                  {category}: {counts[category] || 0} ({percentages[category] || 0}% of responses)
+                                </li>
+                              ))}
+                            </ul>
+                            {allReasons.length > 0 ? (
+                              <>
+                                <p><strong>All recorded feedback reasons:</strong></p>
+                                <ul>
+                                  {allReasons.map(([reason, count]) => (
+                                    <li key={`factor-reason-${idx}-${reason}`}>{reason}: {count}</li>
+                                  ))}
+                                </ul>
+                              </>
+                            ) : (
+                              <p><strong>Feedback reasons:</strong> No categorized sub-reasons were recorded.</p>
+                            )}
+                            <p><strong>Change from the previous interval:</strong></p>
+                            {timelineChanges.length > 0 ? (
+                              <ul>
+                                {timelineChanges.map(([category, change]) => (
+                                  <li key={`factor-change-${idx}-${category}`}>
+                                    {category}: {change > 0 ? "+" : ""}{change} percentage points
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p>No comparable previous interval is available.</p>
+                            )}
+                          </div>
+                        )}
+                        {item.transcriptSummary && <p><strong>Transcript context:</strong> {item.transcriptSummary}</p>}
+                        {item.transcriptExcerpt
+                          ? <p><strong>Timestamped transcript excerpt:</strong> {item.transcriptExcerpt}</p>
+                          : !item.insufficient && <p><strong>Transcript evidence:</strong> No transcript was available for this interval, so the spoken topic cannot be confirmed.</p>}
+                        {item.whyRecommended && <p><strong>Why this recommendation:</strong> {item.whyRecommended}</p>}
+                        {Array.isArray(item.interventions) && item.interventions.length > 0 && (
+                          <>
+                            <p><strong>Suggested actions considered:</strong></p>
+                            <ul>
+                              {item.interventions.map((intervention, interventionIndex) => (
+                                <li key={`detail-intervention-${idx}-${interventionIndex}`}>{intervention}</li>
+                              ))}
+                            </ul>
+                          </>
+                        )}
+                        {item.expectedOutcome && <p><strong>Expected outcome:</strong> {item.expectedOutcome}</p>}
+                        {item.evidenceValidation?.status === "source-linked" && (
+                          <div className="ai-analysis-evidence-checks">
+                            <strong>Evidence-link validation:</strong>
+                            <ul>
+                              {evidenceChecks.map((check, checkIndex) => (
+                                <li key={`evidence-validation-${idx}-${checkIndex}`}>{check}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        <ParticipationClusterPanel participation={item.participation} />
+                        {!item.insufficient && (
+                          <p>
+                            <strong>Evidence source:</strong> timestamped student feedback and transcript cues for this timeline interval. The system validates source linkage and required output fields; it does not independently prove the AI interpretation is correct.
+                          </p>
+                        )}
+                      </details>
+                    )}
                   </div>
-                  <div className="c3" style={{ color: "#064e3b" }}>
-                    <span style={{ fontSize: "0.72rem", background: "#d1fae5", color: "#065f46", padding: "2px 6px", borderRadius: "4px", marginRight: "6px", fontWeight: 700 }}>
-                        {item.insufficient ? "FEEDBACK NEEDED" : "AI RECOMMENDATION"}
+                  <div className="c3 ai-summary-column ai-recommendation-column">
+                    <span className="ai-recommendation-tag">
+                      {item.insufficient ? "FEEDBACK NEEDED" : "AI RECOMMENDATION"}
                     </span>
-                      {item.suggestion ? (
-                        <>
-                          <div><strong>Recommendation:</strong> {item.suggestion}</div>
-                          {item.whyRecommended && <div><strong>Why recommended:</strong> {item.whyRecommended}</div>}
-                          {Array.isArray(item.interventions) && item.interventions.length > 0 && (
-                            <div><strong>Suggested intervention:</strong> {item.interventions.join("; ")}</div>
-                          )}
-                          {item.expectedOutcome && <div><strong>Expected outcome:</strong> {item.expectedOutcome}</div>}
-                          <div><strong>Relevant video segment:</strong> {item.timeSegment}</div>
-                        </>
-                      ) : (
-                        <div>No AI recommendation: this segment needs more student feedback.</div>
-                      )}
+                    {item.suggestion ? (
+                      <ul className="ai-summary-list">
+                        <li><strong>{item.suggestion}</strong></li>
+                        {(Array.isArray(item.interventions) ? item.interventions : []).slice(0, 3).map((intervention, interventionIndex) => (
+                          <li key={`intervention-${idx}-${interventionIndex}`}>{intervention}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="ai-summary-empty">More student feedback is needed before a recommendation can be made.</p>
+                    )}
                   </div>
                   <div className="c4">
-                      <span className="badge badge-info p-1" style={{ fontSize: "0.7rem" }}>
-                        {item.insufficient ? "Insufficient data" : item.provider === "huggingface" ? "HF AI" : "Gemini AI"}
-                      </span>
+                    <span className="badge badge-info p-1" style={{ fontSize: "0.7rem" }}>
+                      {item.insufficient ? "Insufficient data" : "AI Auto"}
+                    </span>
                   </div>
                 </div>
                   );
                 })}
                 </>
-=======
-              aiFindings.map((item, idx) => {
-                if (item.insufficient) {
-                  return (
-                    <div className="td-qgat ai-row-highlight" key={`ai-finding-insufficient-${idx}`}>
-                      <div className="c1" style={{ fontWeight: 700, color: "#64748b" }}>AI</div>
-                      <div className="c2" style={{ color: "#64748b", fontStyle: "italic", fontSize: "0.82rem" }}>
-                        <i className="fa fa-info-circle mr-1" /> {item.observation}
-                      </div>
-                      <div className="c3" style={{ color: "#64748b", fontSize: "0.82rem" }}>
-                        {item.suggestion}
-                      </div>
-                      <div className="c4">
-                        <span className="badge badge-light p-1" style={{ fontSize: "0.7rem", color: "#64748b", border: "1px solid #cbd5e1" }}>No Data</span>
-                      </div>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div className="td-qgat ai-row-highlight" key={`ai-finding-${idx}`} style={{ borderLeft: "3px solid #4f46e5", padding: "8px 4px" }}>
-                    <div className="c1" style={{ fontWeight: 700, color: "#4f46e5" }}>
-                      AI
-                    </div>
-                    <div className="c2" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                        <span style={{ fontSize: "0.72rem", background: "#e0e7ff", color: "#3730a3", padding: "2px 7px", borderRadius: "4px", fontWeight: 700 }}>
-                          {item.title || `Finding ${idx + 1}`}
-                        </span>
-                        {item.topic && (
-                          <span style={{ fontSize: "0.72rem", background: "#f1f5f9", color: "#334155", padding: "2px 6px", borderRadius: "4px", fontWeight: 600 }}>
-                            Topic: <strong>{item.topic}</strong>
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ color: "#1e1b4b", fontWeight: 600, fontSize: "0.82rem", lineHeight: 1.35 }}>
-                        {item.observation}
-                      </div>
-                      {(item.feedbackSummary || item.primaryReason) && (
-                        <div style={{ fontSize: "0.72rem", color: "#64748b", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "2px" }}>
-                          {item.feedbackSummary && (
-                            <span style={{ color: "#dc2626", fontWeight: 600, background: "#fef2f2", padding: "1px 6px", borderRadius: "3px", border: "1px solid #fecaca" }}>
-                              Feedback: {item.feedbackSummary}
-                            </span>
-                          )}
-                          {item.primaryReason && (
-                            <span style={{ color: "#475569" }}>
-                              Main reason: <em>"{item.primaryReason}"</em>
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="c3" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                        <span style={{ fontSize: "0.72rem", background: "#d1fae5", color: "#065f46", padding: "2px 7px", borderRadius: "4px", fontWeight: 700 }}>
-                          RECOMMENDATION
-                        </span>
-                      </div>
-                      {Array.isArray(item.recommendations) && item.recommendations.length > 0 ? (
-                        <ul style={{ margin: 0, paddingLeft: "16px", color: "#064e3b", fontSize: "0.8rem", lineHeight: 1.4 }}>
-                          {item.recommendations.map((rec, rIdx) => (
-                            <li key={`rec-${idx}-${rIdx}`} style={{ marginBottom: "2px" }}>
-                              {rec}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <div style={{ color: "#064e3b", fontSize: "0.8rem", lineHeight: 1.4 }}>
-                          {item.suggestion}
-                        </div>
-                      )}
-                    </div>
-                    <div className="c4">
-                      <span className="badge badge-info p-1" style={{ fontSize: "0.7rem" }}>AI Auto</span>
-                    </div>
-                  </div>
-                );
-              })
->>>>>>> origin/main
             )}
 
             {/* Manually Added Questions */}

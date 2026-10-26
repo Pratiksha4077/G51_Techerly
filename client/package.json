@@ -50,8 +50,8 @@
     "sass": "^1.32.8"
   },
   "scripts": {
-    "start": "cross-env SASS_SILENCE_DEPRECATIONS=legacy-js-api,import,global-builtin,color-functions,if-function NODE_OPTIONS=--openssl-legacy-provider react-scripts start",
-    "build": "cross-env SASS_SILENCE_DEPRECATIONS=legacy-js-api,import,global-builtin,color-functions,if-function DISABLE_ESLINT_PLUGIN=true NODE_ENV=production NODE_OPTIONS=--openssl-legacy-provider GENERATE_SOURCEMAP=false react-scripts --max_old_space_size=800 build",
+    "start": "cross-env PORT=8081 SASS_SILENCE_DEPRECATIONS=legacy-js-api,import,global-builtin,color-functions,if-function NODE_OPTIONS=--openssl-legacy-provider react-scripts start",
+    "build": "cross-env PORT=8081 SASS_SILENCE_DEPRECATIONS=legacy-js-api,import,global-builtin,color-functions,if-function DISABLE_ESLINT_PLUGIN=true NODE_ENV=production NODE_OPTIONS=--openssl-legacy-provider GENERATE_SOURCEMAP=false react-scripts --max_old_space_size=800 build",
     "test": "react-scripts test",
     "eject": "react-scripts eject"
   },

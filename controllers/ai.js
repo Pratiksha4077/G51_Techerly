@@ -1,11 +1,7 @@
 const crypto = require("crypto");
 const Feedback = require("../database/models/feedback");
 const Lesson = require("../database/models/lesson");
-<<<<<<< HEAD
 const AIAnalysis = require("../database/models/ai-analysis");
-=======
-const Bookmark = require("../database/models/bookmark");
->>>>>>> origin/main
 const { isValidObjectId } = require("../handlers/misc");
 const { extractVideoId } = require("../utils/youtube");
 
@@ -44,10 +40,9 @@ const reasonLabelMap = {
   "interesting-topic": "Interesting topic",
   "intellectually-chlg": "Intellectually challenging",
 };
-const ANALYSIS_PROMPT_VERSION = "2026-10-09-v2";
+const ANALYSIS_PROMPT_VERSION = "2026-10-26-v3";
 const GEMINI_MODEL = "gemini-3.1-flash-lite";
 
-<<<<<<< HEAD
 function getConfiguredSecret(...values) {
   return values.find((value) =>
     typeof value === "string" && value.trim() && !/^<replace/i.test(value.trim())
@@ -89,10 +84,10 @@ function parseAIResponse(text, windows) {
 
   try {
     const result = JSON.parse(jsonMatch[0]);
-    if (!result || !Array.isArray(result.findings)) return null;
+    if (!result || !Array.isArray(result.findings) || result.findings.length > 5) return null;
 
     const findings = result.findings.map((finding) => {
-      const segmentIndex = Number(finding.segmentIndex);
+      const segmentIndex = finding && finding.segmentIndex;
       const window = windows[segmentIndex];
       const cleanText = (value, limit) =>
         typeof value === "string" ? value.trim().slice(0, limit) : "";
@@ -101,7 +96,10 @@ function parseAIResponse(text, windows) {
         : [];
 
       if (
+        !Number.isInteger(segmentIndex) ||
         !window ||
+        !Number.isInteger(window.evidence.responseCount) ||
+        window.evidence.responseCount < 1 ||
         !cleanText(finding.topic, 160) ||
         !cleanText(finding.observation, 700) ||
         (window.transcriptExcerpt && !cleanText(finding.transcriptSummary, 500)) ||
@@ -121,8 +119,9 @@ function parseAIResponse(text, windows) {
         interventions,
         expectedOutcome: cleanText(finding.expectedOutcome, 500),
       };
-    }).filter(Boolean);
+    });
 
+    if (findings.some((finding) => !finding)) return null;
     return { findings: findings.slice(0, 5) };
   } catch (_) {
     return null;
@@ -282,25 +281,14 @@ async function callGemini(prompt, windows) {
   }
 }
 
-/**
- * Format minutes/seconds into MM:SS label
-=======
-/**
- * Format total seconds into MM:SS label
->>>>>>> origin/main
- */
+/** Format seconds into an MM:SS label. */
 function formatTime(totalSeconds) {
   const mins = Math.floor(totalSeconds / 60);
   const secs = Math.floor(totalSeconds % 60);
   return `${mins < 10 ? "0" : ""}${mins}:${secs < 10 ? "0" : ""}${secs}`;
 }
 
-/**
-<<<<<<< HEAD
- * Summarize DEBE feedback and sub-reasons for timestamp
-=======
- * Fetch transcript entries for the specific video timeline segment
- */
+/** Fetch transcript entries for the requested video timeline segment. */
 async function getTranscriptSnippet(videoId, startSec, endSec) {
   if (!YoutubeTranscript || !videoId) return { text: "", entries: [] };
   try {
@@ -329,10 +317,7 @@ async function getTranscriptSnippet(videoId, startSec, endSec) {
   }
 }
 
-/**
- * Clean and normalize lesson titles
->>>>>>> origin/main
- */
+/** Clean and normalize lesson titles. */
 function cleanLessonTitle(rawName) {
   if (!rawName || typeof rawName !== "string") return "Lecture Topic";
   return rawName
@@ -423,9 +408,7 @@ function identifyTimelineTopic(lesson, bookmarkTopic, transcriptText, startSec, 
 function analyzeTimelineFeedback(feedbacks) {
   const counts = { difficult: 0, easy: 0, boring: 0, engaging: 0 };
   const reasonCounts = {};
-<<<<<<< HEAD
   const respondents = new Set();
-=======
   const clusters = {
     conceptDifficulty: [],
     codeDifficulty: [],
@@ -433,7 +416,6 @@ function analyzeTimelineFeedback(feedbacks) {
     priorKnowledge: [],
     positiveEngagement: [],
   };
->>>>>>> origin/main
 
   feedbacks.forEach((fb) => {
     if (fb.student_id || fb.unique_id) respondents.add(String(fb.student_id || fb.unique_id));
@@ -478,7 +460,6 @@ function analyzeTimelineFeedback(feedbacks) {
     engaging: total > 0 ? Math.round((counts.engaging / total) * 100) : 0,
   };
 
-<<<<<<< HEAD
   return {
     counts,
     percentages,
@@ -486,7 +467,12 @@ function analyzeTimelineFeedback(feedbacks) {
     respondentCount: respondents.size,
     unidentifiedResponses: feedbacks.filter((fb) => !fb.student_id && !fb.unique_id).length,
     reasonCounts,
+    clusters,
   };
+}
+
+function summarizeFeedbackWithReasons(feedbacks) {
+  return analyzeTimelineFeedback(feedbacks);
 }
 
 function createAnalysisWindows(startSec, endSec, transcript, feedbacks) {
@@ -534,8 +520,109 @@ function createAnalysisWindows(startSec, endSec, transcript, feedbacks) {
   }
 
   return windows;
-=======
-  return { counts, percentages, total, reasonCounts, clusters };
+}
+
+function buildParticipationSummary(lesson, selectedFeedback, allFeedback) {
+  const watchedStudentIds = new Set((lesson.watched || []).map((studentId) => String(studentId)));
+  const responseCounts = (feedbacks) => {
+    const byRespondent = new Map();
+    const intervalCounts = new Map();
+    let unidentifiedResponses = 0;
+
+    feedbacks.forEach((feedback) => {
+      const studentId = feedback.student_id ? String(feedback.student_id) : null;
+      const respondentId = studentId
+        ? `student:${studentId}`
+        : feedback.unique_id
+          ? `anonymous:${feedback.unique_id}`
+          : null;
+
+      if (respondentId) {
+        byRespondent.set(respondentId, (byRespondent.get(respondentId) || 0) + 1);
+      } else {
+        unidentifiedResponses++;
+      }
+
+      const seconds = Number(feedback.seconds);
+      if (Number.isFinite(seconds) && seconds >= 0) {
+        const intervalStart = Math.floor(seconds / 300) * 300;
+        let interval = intervalCounts.get(intervalStart);
+        if (!interval) {
+          interval = { responseCount: 0, respondents: new Set() };
+          intervalCounts.set(intervalStart, interval);
+        }
+        interval.responseCount++;
+        if (respondentId) interval.respondents.add(respondentId);
+      }
+    });
+
+    return { byRespondent, intervalCounts, unidentifiedResponses };
+  };
+
+  const bucketWatchedStudents = (watchedIds, respondentCounts) => {
+    const buckets = { noFeedback: 0, oneResponse: 0, twoToThreeResponses: 0, fourOrMoreResponses: 0 };
+    let activeStudents = 0;
+
+    watchedIds.forEach((studentId) => {
+      const count = respondentCounts.get(`student:${studentId}`) || 0;
+      if (count === 0) buckets.noFeedback++;
+      else {
+        activeStudents++;
+        if (count === 1) buckets.oneResponse++;
+        else if (count <= 3) buckets.twoToThreeResponses++;
+        else buckets.fourOrMoreResponses++;
+      }
+    });
+
+    return { buckets, activeStudents };
+  };
+
+  const selected = responseCounts(selectedFeedback);
+  const wholeLesson = responseCounts(allFeedback);
+  const selectedStudents = bucketWatchedStudents(watchedStudentIds, selected.byRespondent);
+  const wholeLessonStudents = bucketWatchedStudents(watchedStudentIds, wholeLesson.byRespondent);
+  const watchedCount = watchedStudentIds.size;
+  const unknownStudentRespondents = (respondents) =>
+    Array.from(respondents.keys()).filter((id) =>
+      id.startsWith("student:") && !watchedStudentIds.has(id.slice("student:".length))
+    ).length;
+  const anonymousRespondents = (respondents) =>
+    Array.from(respondents.keys()).filter((id) => id.startsWith("anonymous:")).length;
+  const formatIntervals = (intervalCounts) =>
+    Array.from(intervalCounts.entries())
+      .map(([startSec, interval]) => ({
+        timeSegment: `${formatTime(startSec)}-${formatTime(startSec + 5 * 60)}`,
+        responseCount: interval.responseCount,
+        respondentCount: interval.respondents.size,
+        startSec,
+      }))
+      .sort((first, second) => second.responseCount - first.responseCount || first.startSec - second.startSec)
+      .slice(0, 3)
+      .map(({ startSec, ...interval }) => interval);
+
+  return {
+    watchedStudentCount: watchedCount,
+    selectedRange: {
+      responseCount: selectedFeedback.length,
+      activeWatchedStudents: selectedStudents.activeStudents,
+      studentsWithoutFeedback: selectedStudents.buckets.noFeedback,
+      feedbackFrequency: selectedStudents.buckets,
+      anonymousRespondents: anonymousRespondents(selected.byRespondent),
+      otherIdentifiedRespondents: unknownStudentRespondents(selected.byRespondent),
+      unidentifiedResponses: selected.unidentifiedResponses,
+      busiestIntervals: formatIntervals(selected.intervalCounts),
+    },
+    wholeLesson: {
+      responseCount: allFeedback.length,
+      activeWatchedStudents: wholeLessonStudents.activeStudents,
+      studentsWithoutFeedback: wholeLessonStudents.buckets.noFeedback,
+      feedbackFrequency: wholeLessonStudents.buckets,
+      anonymousRespondents: anonymousRespondents(wholeLesson.byRespondent),
+      otherIdentifiedRespondents: unknownStudentRespondents(wholeLesson.byRespondent),
+      unidentifiedResponses: wholeLesson.unidentifiedResponses,
+      busiestIntervals: formatIntervals(wholeLesson.intervalCounts),
+    },
+  };
 }
 
 /**
@@ -677,7 +764,6 @@ function generateTimelineFindings(topic, timelineLabel, summary) {
   }
 
   return findings;
->>>>>>> origin/main
 }
 
 /**
@@ -710,7 +796,6 @@ const getAIAnalysis = async (req, res) => {
       return res.status(400).json({ success: false, message: "The selected time range is outside the video duration." });
     }
 
-<<<<<<< HEAD
     const timelineLabel = `${formatTime(startSec)}-${formatTime(endSec)}`;
     const videoId = extractVideoId(lesson.youtube_link || "");
     const transcript = await getTranscriptSegments(videoId, startSec, endSec);
@@ -719,8 +804,12 @@ const getAIAnalysis = async (req, res) => {
       lesson: lesson._id,
       seconds: { $gte: startSec, $lte: endSec },
     }).sort({ seconds: 1, _id: 1 }).lean();
+    const allLessonFeedback = await Feedback.find({ lesson: lesson._id })
+      .select("seconds student_id unique_id")
+      .lean();
     const summary = summarizeFeedbackWithReasons(feedbacks);
     const windows = createAnalysisWindows(startSec, endSec, transcriptSegments, feedbacks);
+    const participation = buildParticipationSummary(lesson, feedbacks, allLessonFeedback);
 
     const baseResult = {
       videoName: lesson.name || "Lecture",
@@ -736,59 +825,23 @@ const getAIAnalysis = async (req, res) => {
         percentages: summary.percentages,
         reasonCounts: summary.reasonCounts,
       },
+      participation,
     };
 
     if (summary.total === 0) {
-=======
-    // 1. Fetch bookmarks for lesson to check if any match this timeline
-    let bookmarkTopic = null;
-    if (Array.isArray(lesson.bookmarks) && lesson.bookmarks.length > 0) {
-      const bmarks = await Bookmark.find({ _id: { $in: lesson.bookmarks } }).lean();
-      const matched = bmarks.find((b) => b.time_from <= endSec && b.time_to >= startSec && b.topic);
-      if (matched) bookmarkTopic = matched.topic;
-    }
-
-    // 2. Fetch transcript for exact timeline window
-    const videoId = extractVideoId(lesson.youtube_link || "");
-    const transcriptData = await getTranscriptSnippet(videoId, startSec, endSec);
-    const timelineTopic = identifyTimelineTopic(
-      lesson,
-      bookmarkTopic,
-      transcriptData.text,
-      startSec,
-      endSec
-    );
-
-    // 3. Fetch feedbacks for this exact timeline segment
-    const allFeedbacks = await Feedback.find({ lesson: lesson._id }).lean();
-    const currentFeedbacks = allFeedbacks.filter(
-      (fb) => fb.seconds >= startSec && fb.seconds <= endSec
-    );
-
-    // 4. Insufficient feedback check (Requirement 6)
-    if (currentFeedbacks.length === 0) {
->>>>>>> origin/main
       return res.json({
         success: true,
         hasData: false,
         insufficientData: true,
-<<<<<<< HEAD
         message: "No student feedback was recorded during this segment, so an evidence-based finding cannot be generated.",
         ...baseResult,
         topic: "No feedback in selected segment",
         transcriptExcerpt: transcriptSegments.map((cue) => cue.text).join(" ").slice(0, 1200),
-=======
-        message: `There is insufficient feedback data recorded for this video segment (${timelineLabel}) to generate an AI finding.`,
-        videoName: lesson.name || "Lecture",
-        timeSegment: timelineLabel,
-        topic: timelineTopic,
->>>>>>> origin/main
         findings: [],
         finding: null,
       });
     }
 
-<<<<<<< HEAD
     const feedbackSource = feedbacks.map((item) => ({
       id: String(item._id),
       seconds: item.seconds,
@@ -809,6 +862,15 @@ const getAIAnalysis = async (req, res) => {
       endSec,
       transcript: transcriptSegments,
       feedback: feedbackSource,
+      lessonParticipation: allLessonFeedback.map((item) => ({
+        seconds: item.seconds,
+        student: item.student_id ? String(item.student_id) : null,
+        uniqueId: item.unique_id || null,
+      })).sort((first, second) =>
+        (first.seconds || 0) - (second.seconds || 0) ||
+        (first.student || first.uniqueId || "").localeCompare(second.student || second.uniqueId || "")
+      ),
+      watchedStudentIds: (lesson.watched || []).map((studentId) => String(studentId)).sort(),
     })).digest("hex");
     const cacheKey = { lesson: lesson._id, videoId: videoId || "", startSec, endSec };
 
@@ -876,16 +938,6 @@ For each finding return topic, observation, transcriptSummary, recommendation, w
         message: providerMessage,
       });
     }
-=======
-    // 5. Analyze student feedback
-    const summary = analyzeTimelineFeedback(currentFeedbacks);
-
-    // 6. Generate multiple grounded findings & recommendations
-    const findings = generateTimelineFindings(timelineTopic, timelineLabel, summary);
-
-    const primaryFinding = findings[0] || null;
->>>>>>> origin/main
-
     const findings = aiResult.findings.map((item) => {
       const window = windows[item.segmentIndex];
       const primaryReason = Object.entries(window.evidence.reasonCounts)
@@ -913,6 +965,15 @@ For each finding return topic, observation, transcriptSummary, recommendation, w
         interventions: item.interventions,
         expectedOutcome: item.expectedOutcome,
         evidence,
+        participation,
+        evidenceValidation: {
+          status: "source-linked",
+          checked: [
+            "Finding references a valid timeline window with recorded feedback.",
+            "Feedback counts and transcript excerpt are attached from server data.",
+          ],
+          limitation: "Automated checks do not verify the AI interpretation or pedagogical suitability; review before acting.",
+        },
         reason: primaryReason ? primaryReason[0] : "Student feedback",
         count: primaryReason ? primaryReason[1] : window.evidence.responseCount,
         whyAmISeeingThis: `This finding is based on ${window.evidence.responseCount} feedback responses from ${window.evidence.respondentCount} identified respondents in this interval.`,
@@ -925,7 +986,6 @@ For each finding return topic, observation, transcriptSummary, recommendation, w
       insufficientData: false,
       ...baseResult,
       timeSegment: timelineLabel,
-<<<<<<< HEAD
       findings,
       finding: findings[0] || null,
       noSignificantPattern: findings.length === 0,
@@ -942,12 +1002,6 @@ For each finding return topic, observation, transcriptSummary, recommendation, w
     }
 
     return res.json({ ...result, cached: false });
-=======
-      topic: timelineTopic,
-      findings,
-      finding: primaryFinding,
-    });
->>>>>>> origin/main
   } catch (error) {
     console.error("[AI Controller] Error:", error.message || error);
     return res.status(500).json({
