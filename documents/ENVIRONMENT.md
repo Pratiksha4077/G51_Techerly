@@ -13,8 +13,7 @@ The backend reads configuration from `.env` in the root project directory via `c
 | `HOSTNAME` | String | `localhost` | Hostname/interface for the Express server to bind to. | Optional |
 | `PORT` | Number | `3000` | Port for the Express server. | Optional |
 | `NODE_ENV` | String | `development` | Runtime environment (`development` or `production`). In development, CORS is enabled and morgan logs to console. | Optional |
-| `DB_URI` | String | `mongodb://localhost:27017/test-debe` (`debe` in `.env.example`) | MongoDB connection URI for local or remote database. Falls back to `test-debe` when unset. | Optional (Required in Prod) |
-| `DB_PROD` | String | — | Production MongoDB connection string (e.g. MongoDB Atlas). Used if specified. | Optional |
+| `DB_URI` | String | `mongodb://localhost:27017/test-debe` (`debe` in `.env.example`) | MongoDB connection URI for local MongoDB or Atlas. For Atlas, include the target database name in the path (for example, `/debe`) and keep credentials in the ignored root `.env` file. | Optional (Required in Prod) |
 | `SESSION_EXPIRATION` | Number | `604800000` (7 days) | Express session duration in milliseconds. | Optional |
 | `SESSION_SECRET` | String | `setup_dotenv_file_for_security` | Secret used to sign session cookies. Must be changed in production. | **Required in Prod** |
 | `JWT_EXPIRY` | Number | `3600000` (1 hour) | Access token expiration lifetime in milliseconds. | Optional |
@@ -31,6 +30,15 @@ The backend reads configuration from `.env` in the root project directory via `c
 | `DEPLOYMENT_KEY` | String | — | Path to SSH private key for PM2 deployment. | Optional |
 
 ---
+
+### MongoDB Atlas
+
+1. In Atlas, create a database user and add the application server's public IP address under **Network Access**. Do not use an unrestricted IP rule for a deployed application.
+2. Copy the cluster's `mongodb+srv` connection string, replace the username/password placeholders, and specify a database name such as `debe` before the query string.
+3. Put that URI in the root `.env` as `DB_URI`. URL-encode any reserved characters in the database user's password.
+4. Start the server with `yarn dev:s`. Startup waits for MongoDB and exits with an error if the connection fails.
+
+The existing Mongoose schemas in `database/models/` define validation and indexes used by the app. MongoDB collections are created automatically when the app first writes to each model; they may not appear in Atlas until data is inserted.
 
 ## 2. Frontend Client (`client/.env`)
 

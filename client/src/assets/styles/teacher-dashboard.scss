@@ -1241,7 +1241,7 @@
   }
 
   display: grid;
-  grid-template-columns: 5% minmax(0, 1fr) minmax(0, 1fr) 14%;
+  grid-template-columns: 5% minmax(0, 1fr) minmax(0, 1fr) minmax(140px, 14%);
 
   .c1 {
     min-width: 0;
@@ -1982,7 +1982,7 @@
     padding: 6px;
 
     .td-qgat.header-row {
-      grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr) 88px;
+      grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr) 140px;
     }
 
     .td-panel-back-label {
@@ -1995,8 +1995,11 @@
     }
 
     .td-panel-header-actions .nd-btn-save {
+      flex: 0 0 auto;
+      min-width: max-content;
       padding: 4px;
       font-size: 11px;
+      white-space: nowrap;
     }
   }
 }

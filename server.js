@@ -49,15 +49,14 @@ const passport = require("./middleware/passport");
 
   try {
     await db.connect();
-    const connection = db.getConnection();
-    if (connection) {
-      app.use(require("./middleware/session"));
-      if (config.app.env !== "production") app.use(morgan("dev"));
-      app.use(morgan(logFormatter, { stream: logFileStream }));
-    }
   } catch (error) {
-    console.log(error);
+    console.error("Unable to connect to MongoDB:", error.message);
+    process.exit(1);
   }
+
+  app.use(require("./middleware/session"));
+  if (config.app.env !== "production") app.use(morgan("dev"));
+  app.use(morgan(logFormatter, { stream: logFileStream }));
 
   app.use(passport.initialize());
 

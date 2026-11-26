@@ -104,7 +104,7 @@ Ensure you have the following installed:
    ```bash
    npm install --global yarn
    ```
-3. **[MongoDB](https://www.mongodb.com/)** (v4.4+) running locally (`mongodb://localhost:27017/debe` in `.env.example`, falling back to `mongodb://localhost:27017/test-debe`) or via a remote connection string.
+3. **[MongoDB](https://www.mongodb.com/)** (v4.4+) running locally or a MongoDB Atlas cluster.
 
 ### Step-by-step Setup
 
@@ -134,7 +134,9 @@ Ensure you have the following installed:
      ```bash
      cp client/.env.example client/.env
      ```
-   - Review and update MongoDB URI, token secrets, and optional YouTube/Mailgun keys (see [ENVIRONMENT.md](documents/ENVIRONMENT.md)).
+   - Set `DB_URI` to your local MongoDB URI or MongoDB Atlas URI, including the database name (for example, `/debe` before the query string). Keep credentials in `.env`; do not commit them. For Atlas, create a database user and allow the server's IP address in Atlas Network Access.
+   - Review and update token secrets and optional YouTube/Mailgun keys (see [ENVIRONMENT.md](documents/ENVIRONMENT.md)).
+   - The Mongoose schemas in `database/models/` are the application's data models. MongoDB creates their collections when the application first writes data; no separate Atlas schema import is required.
 
 4. **Start the development servers:**
    ```bash

@@ -3,23 +3,22 @@ const config = require("../config");
 
 class CreateConnection {
   connection = null;
-  constructor() {}
-  connect() {
-    return new Promise((resolve, reject) => {
-      mongoose.connect(config.db.uri, config.db.options);
-      mongoose.connection.on("error", error => {
-        console.error(this, error);
-      });
-      mongoose.connection.on("open", () => {
-        console.log("Connected to MongoDB successfully");
-        this.connection = mongoose.connection;
-        resolve(this.connection);
-      });
-    });
+
+  async connect() {
+    if (mongoose.connection.readyState === 1) {
+      this.connection = mongoose.connection;
+      return this.connection;
+    }
+
+    await mongoose.connect(config.db.uri, config.db.options);
+    this.connection = mongoose.connection;
+    console.log("Connected to MongoDB successfully");
+    return this.connection;
   }
+
   getConnection() {
     return this.connection;
-  } 
+  }
 }
 
 const db = new CreateConnection();
